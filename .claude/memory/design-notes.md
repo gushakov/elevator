@@ -146,6 +146,10 @@ and the stop must be cleared together, or a guard fires again.
 - Do the floor call buttons live in `Floor` or in `Elevator`? Registering and clearing a
   call may otherwise span two aggregates.
 - The same question for boarding, which involves both `Rider` and `Elevator`.
+- May a system step which is not due, or which loses a version conflict, end without
+  presenting anything? (§Where this meets the methodology)
+- When a rider's action loses a version conflict, is it retried, or is the rider shown
+  that it lost? The answer may differ from one step to another.
 
 ## Order of work
 

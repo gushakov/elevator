@@ -23,9 +23,9 @@ serves five floors, shown live in the browser.
 
 ## Status
 
-The project is set up: build, packages, database, architecture test. There is no domain, use case
-or UI code. Next: agree on the main scenario and its extensions (see `design-notes.md`
-§Open questions).
+The project is set up: build, packages, database, architecture test. There is no domain,
+use case or UI code. Next: agree on the main scenario and its extensions (see
+`design-notes.md` §Open questions).
 
 ## Stack
 
@@ -73,5 +73,6 @@ cases do not depend on each other, adapters do not depend on each other.
 
 ## Repo workflow
 
-- Default branch `main`, integration branch `dev`.
+- Public repository on github.com, remote `origin`. Default branch `main`, integration
+  branch `dev`.
 - `claude/<issue>_short_description` from `dev`, pull request into `dev`.
