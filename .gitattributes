@@ -1,0 +1,19 @@
+# Text files are stored and checked out with LF; Git detects what is text.
+* text=auto eol=lf
+
+/mvnw text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# SVG is hand-written source here, not a binary asset.
+*.svg text eol=lf
+
+# Binary assets: never line-ending-normalized.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.jar binary

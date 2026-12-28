@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: elevator
+
+  # Local development database: the PostgreSQL container of docker-compose.yaml. These are
+  # throwaway local credentials, not secrets. Flyway migrates the schema at startup from
+  # classpath:db/migration.
+  datasource:
+    url: jdbc:postgresql://localhost:5434/elevatordb
+    username: postgres
+    password: postgres

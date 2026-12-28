@@ -1,0 +1,19 @@
+services:
+
+  # Local development database. Throwaway credentials, not secrets. The host port is 5434
+  # so that this container can run next to other local PostgreSQL instances.
+  db:
+    image: postgres:15.12
+    container_name: elevator-db
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: elevatordb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./.claude/init-pg-readonly.sql:/docker-entrypoint-initdb.d/init-pg-readonly.sql:ro
+
+volumes:
+  postgres-data:
