@@ -14,8 +14,8 @@
 
 ## Use case: PersonTakesElevatorRide
 
-Agreed, not implemented. The example in brackets: the person is on floor 4, the car at
-floor 1, the destination is floor 2.
+Agreed. Step 1 is implemented, with "person walks up to the elevator". The example in
+brackets: the person is on floor 4, the car at floor 1, the destination is floor 2.
 
 **Precondition:** the person stands on a floor; the car is stopped at another floor with
 its doors closed; nothing is pending.
@@ -42,7 +42,7 @@ with its doors closed; nothing is pending.
 
 - Steps 3 and 10 repeat once per floor passed, and not at all between adjacent floors.
 - Each system step is one transition, applied by one run of "time passes".
-- "Person looks at the elevator" is not a step: it presents the current state when the
+- "Person walks up to the elevator" is not a step: it presents the current state when the
   page opens.
 - Extensions are not agreed yet (`design-notes.md` §Open questions).
 
@@ -52,6 +52,40 @@ with its doors closed; nothing is pending.
   Java records.
 - Line endings are LF (`.gitattributes`), except Windows scripts. A new binary file type
   needs its own `binary` line there before the first such file is added.
+- A use case is a prototype bean of `UseCaseConfig`, typed as its input port. A controller
+  holds an `ObjectProvider` of it and takes a new instance per request.
+- An interaction which writes: literals to model objects, one `txOps.doInTransaction`
+  block with the write set and nothing else, then one presentation as the next statement.
+- No interaction asserts its actor (`design-notes.md` §No security, one browser tab).
+
+## Web adapter
+
+- One controller method calls one interaction and answers nothing about its outcome.
+- `OpenEmitter` holds the one emitter. `open()` replaces and completes the previous one.
+  `send(...)` never throws: with no emitter, or a dead one, the event is dropped and
+  logged. A presenter therefore never throws back into a use case.
+- The interaction of `GET /elevator/events` runs before the controller returns the
+  emitter. `SseEmitter` keeps what is sent early and writes it, in order, when the
+  response starts.
+- The presenter is a singleton. It maps model objects to one small `@Value` class per
+  event, serialised as JSON. Events are named in kebab case after the fact they state.
+- No event is named `error`: an `EventSource` raises `error` itself when its connection
+  fails, and a listener could not tell the two apart.
+- The page lights a call button only on `snapshot` or `call-pending`, never on the click.
+- The page closes its stream on `pagehide`. Otherwise the browser aborts it on unload and
+  reports it in the console as interrupted. A page restored from the back/forward cache
+  reloads itself, since its stream is closed.
+- The SVG draws each floor in its own coordinates (origin at the left end of its floor
+  line, 100 units per floor). The car's group sits inside a group clipped to the shaft.
+
+## Persistence adapter
+
+- `pending_call`: one row per pending call, the floor as primary key.
+- `PendingCallRepository.insertIfAbsent` is an annotated `insert ... on conflict do
+  nothing`. `save()` cannot be used: the key is always set, so Spring Data JDBC would
+  issue an update.
+- A read wraps both the framework's fault and a row which does not make a valid model
+  object into `PersistenceOperationsError`.
 
 ## Database
 
@@ -74,11 +108,19 @@ with its doors closed; nothing is pending.
   `docker-compose.yaml`.
 - `PersistenceSetupIT` pins the setup: the datasource is PostgreSQL and Flyway has nothing
   pending. It also covers the start of the context.
+- An `*IT` which writes is `@Transactional` at class level, so each test is rolled back.
+  MockMvc handles a request on the test's thread, so an interaction's transaction joins
+  the test's. `JdbcPersistenceGatewayAdapterIT.noCallIsPendingAtFirst` relies on it.
+- Use case tests mock every port and stub the transaction port through
+  `TransactionPortStubs.runActionsInline`, which runs the action inline like the adapter.
+- `ElevatorControllerIT` reads the events from the response of the opening request:
+  `mockMvc.perform(get("/elevator/events"))`, `request().asyncStarted()`, then
+  `getResponse().getContentAsString()` after each further request.
+- `walkingUpToTheElevatorSendsTheSnapshot...` pins the early-send behaviour of
+  `SseEmitter` on the framework version in use.
 
 ## Architecture test
 
-- `useCasesMustNotDependOnEachOther` carries `allowEmptyShould(true)` because no
-  summary-goal package exists yet. Remove it with the first one.
 - When a rule is added, prove that it bites: add a throwaway class which violates it, see
   the failure, then delete the source *and* its `.class` under `target/classes`.
 

@@ -1,0 +1,125 @@
+:root {
+    color-scheme: light dark;
+
+    --page: #f6f5f1;
+    --ink: #24262b;
+    --muted: #7b7f88;
+    --shaft: #e4e2db;
+    --cabin: #c9ccd3;
+    --plate: #ffffff;
+    --lamp-off: #d5d7dc;
+    --lamp-lit: #f2a900;
+    --failure: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #17181b;
+        --ink: #e6e7ea;
+        --muted: #8b8f98;
+        --shaft: #24262b;
+        --cabin: #4a4e57;
+        --plate: #2c2f36;
+        --lamp-off: #4a4e57;
+        --lamp-lit: #ffc233;
+        --failure: #f2b8b5;
+    }
+}
+
+body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font-family: system-ui, sans-serif;
+}
+
+main {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 1.5rem 1rem;
+}
+
+h1 {
+    margin: 0 0 1rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.building {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.roof,
+.floor-line {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.floor-number {
+    fill: var(--muted);
+    font-size: 28px;
+    font-weight: 600;
+}
+
+.shaft {
+    fill: var(--shaft);
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.cable {
+    stroke: var(--muted);
+    stroke-width: 2;
+}
+
+.cabin {
+    fill: var(--cabin);
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.doors {
+    stroke: var(--ink);
+    stroke-width: 1.5;
+}
+
+.call-button {
+    cursor: pointer;
+}
+
+.call-button .plate {
+    fill: var(--plate);
+    stroke: var(--ink);
+    stroke-width: 1.5;
+}
+
+.call-button .lamp {
+    fill: var(--lamp-off);
+    stroke: var(--ink);
+    stroke-width: 1.5;
+    transition: fill 150ms ease-out;
+}
+
+.call-button.pending .lamp {
+    fill: var(--lamp-lit);
+}
+
+.call-button:focus-visible {
+    outline: none;
+}
+
+.call-button:focus-visible .plate {
+    stroke-width: 3;
+}
+
+#status {
+    min-height: 1.5em;
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+}
+
+#status.failure {
+    color: var(--failure);
+}

@@ -1,5 +1,5 @@
 /**
- * Driving adapter acting on behalf of the system: a scheduled thread which calls the
- * {@code system*} interactions.
+ * Driving adapter acting on behalf of the system: a scheduled thread which calls the one
+ * interaction "time passes" and passes it nothing.
  */
 package com.github.elevator.infrastructure.adapter.scheduling;
