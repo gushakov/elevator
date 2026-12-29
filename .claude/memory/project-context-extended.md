@@ -12,6 +12,40 @@
 > - Facts only. Rationale ("why we chose X over Y") belongs in `design-notes.md`.
 > - Quick-reference one-liners belong in `project-context.md`, not here.
 
+## Use case: PersonTakesElevatorRide
+
+Agreed, not implemented. The example in brackets: the person is on floor 4, the car at
+floor 1, the destination is floor 2.
+
+**Precondition:** the person stands on a floor; the car is stopped at another floor with
+its doors closed; nothing is pending.
+
+| # | Actor | Step | Carried out by |
+|---|---|---|---|
+| 1 | person | calls the elevator from their floor [4] | person calls the elevator |
+| 2 | system | starts the car towards the pending call [up] | time passes |
+| 3 | system | the car reaches the next floor; nothing is pending there, it continues [2, then 3] | time passes |
+| 4 | system | the car reaches the next floor; a call is pending there, it stops [4] | time passes |
+| 5 | system | opens the doors; the call is served | time passes |
+| 6 | person | enters the car | person enters the car |
+| 7 | person | selects a destination [2] | person selects a destination |
+| 8 | system | closes the doors | time passes |
+| 9 | system | starts the car towards the pending destination [down] | time passes |
+| 10 | system | the car reaches the next floor; nothing is pending there, it continues [3] | time passes |
+| 11 | system | the car reaches the next floor; a destination is pending there, it stops [2] | time passes |
+| 12 | system | opens the doors; the destination is served | time passes |
+| 13 | person | exits the car | person exits the car |
+| 14 | system | closes the doors | time passes |
+
+**Postcondition:** the person stands on the destination floor; the car is stopped there
+with its doors closed; nothing is pending.
+
+- Steps 3 and 10 repeat once per floor passed, and not at all between adjacent floors.
+- Each system step is one transition, applied by one run of "time passes".
+- "Person looks at the elevator" is not a step: it presents the current state when the
+  page opens.
+- Extensions are not agreed yet (`design-notes.md` §Open questions).
+
 ## Conventions
 
 - Value and data classes use Lombok (`@Value`, `@Builder` on the constructor), never

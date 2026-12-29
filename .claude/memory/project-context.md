@@ -24,8 +24,38 @@ serves five floors, shown live in the browser.
 ## Status
 
 The project is set up: build, packages, database, architecture test. There is no domain,
-use case or UI code. Next: agree on the main scenario and its extensions (see
-`design-notes.md` §Open questions).
+use case or UI code. The vocabulary, the main scenario and the interactions are agreed.
+Next: the first vertical (see `design-notes.md` §The first vertical).
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| person | the primary actor, whether waiting on a floor or aboard |
+| elevator | the system under discussion: car, doors, buttons, control |
+| car | the part which moves and carries the person |
+| floor | one of the five levels the car serves, numbered 1 to 5 |
+| call button | the one button on a floor |
+| call | a request, made from a floor, for the car to come there |
+| panel | the fixture with the destination buttons, used from inside the car |
+| destination button | a numbered button of the panel |
+| destination | a request, made from inside the car, to be taken to a floor |
+| pending | said of a call or a destination which the car has not served yet |
+| tick | one run of the scheduled thread |
+
+## Interactions
+
+All of *PersonTakesElevatorRide*. None is implemented. The main scenario is in
+`project-context-extended.md`.
+
+| Interaction | Initiated by | Passed |
+|---|---|---|
+| person looks at the elevator | person, on opening the page | nothing |
+| person calls the elevator | person | a floor |
+| person enters the car | person | to be decided |
+| person selects a destination | person | a floor |
+| person exits the car | person | to be decided |
+| time passes | the scheduled thread | nothing |
 
 ## Stack
 
@@ -55,7 +85,7 @@ holds only its `package-info.java` for now.
 | `core.usecase` | one sub-package per summary goal: input port, use case, presenter output port |
 | `infrastructure.config` | composition root |
 | `infrastructure.adapter.web` | controllers, SSE presenters, the one open emitter |
-| `infrastructure.adapter.scheduling` | the scheduled thread acting for the system |
+| `infrastructure.adapter.scheduling` | the scheduled thread which calls "time passes" |
 | `infrastructure.adapter.persistence` | versioned state |
 | `infrastructure.adapter.transaction` | transaction demarcation |
 
