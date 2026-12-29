@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Elevator</title>
+    <link rel="stylesheet" href="elevator.css">
+    <script src="elevator.js" defer></script>
+</head>
+<body>
+<main>
+    <h1>Person takes elevator ride</h1>
+
+    <!--
+        A cross-section of the building. Each floor is drawn in its own coordinates: the
+        origin is the left end of its floor line, 100 units above the floor below. The car
+        does not move yet: its position is not state of the elevator so far.
+    -->
+    <svg class="building" viewBox="0 0 640 560" role="group" aria-label="The elevator and its five floors">
+        <defs>
+            <clipPath id="shaft-clip">
+                <rect x="200" y="40" width="100" height="500"/>
+            </clipPath>
+        </defs>
+
+        <line class="roof" x1="40" y1="40" x2="600" y2="40"/>
+
+        <g class="floor" transform="translate(40 140)">
+            <line class="floor-line" x1="0" y1="0" x2="560" y2="0"/>
+            <text class="floor-number" x="16" y="-36">5</text>
+            <g class="call-button" data-floor="5" role="button" tabindex="0" aria-pressed="false"
+               aria-label="Call the elevator from floor 5">
+                <rect class="plate" x="284" y="-64" width="28" height="40" rx="4"/>
+                <circle class="lamp" cx="298" cy="-44" r="8"/>
+            </g>
+        </g>
+
+        <g class="floor" transform="translate(40 240)">
+            <line class="floor-line" x1="0" y1="0" x2="560" y2="0"/>
+            <text class="floor-number" x="16" y="-36">4</text>
+            <g class="call-button" data-floor="4" role="button" tabindex="0" aria-pressed="false"
+               aria-label="Call the elevator from floor 4">
+                <rect class="plate" x="284" y="-64" width="28" height="40" rx="4"/>
+                <circle class="lamp" cx="298" cy="-44" r="8"/>
+            </g>
+        </g>
+
+        <g class="floor" transform="translate(40 340)">
+            <line class="floor-line" x1="0" y1="0" x2="560" y2="0"/>
+            <text class="floor-number" x="16" y="-36">3</text>
+            <g class="call-button" data-floor="3" role="button" tabindex="0" aria-pressed="false"
+               aria-label="Call the elevator from floor 3">
+                <rect class="plate" x="284" y="-64" width="28" height="40" rx="4"/>
+                <circle class="lamp" cx="298" cy="-44" r="8"/>
+            </g>
+        </g>
+
+        <g class="floor" transform="translate(40 440)">
+            <line class="floor-line" x1="0" y1="0" x2="560" y2="0"/>
+            <text class="floor-number" x="16" y="-36">2</text>
+            <g class="call-button" data-floor="2" role="button" tabindex="0" aria-pressed="false"
+               aria-label="Call the elevator from floor 2">
+                <rect class="plate" x="284" y="-64" width="28" height="40" rx="4"/>
+                <circle class="lamp" cx="298" cy="-44" r="8"/>
+            </g>
+        </g>
+
+        <g class="floor" transform="translate(40 540)">
+            <line class="floor-line" x1="0" y1="0" x2="560" y2="0"/>
+            <text class="floor-number" x="16" y="-36">1</text>
+            <g class="call-button" data-floor="1" role="button" tabindex="0" aria-pressed="false"
+               aria-label="Call the elevator from floor 1">
+                <rect class="plate" x="284" y="-64" width="28" height="40" rx="4"/>
+                <circle class="lamp" cx="298" cy="-44" r="8"/>
+            </g>
+        </g>
+
+        <!-- The shaft hides the floor lines behind it; the clip keeps the cable inside. -->
+        <rect class="shaft" x="200" y="40" width="100" height="500"/>
+        <g clip-path="url(#shaft-clip)">
+            <g class="car">
+                <line class="cable" x1="250" y1="-460" x2="250" y2="452"/>
+                <rect class="cabin" x="208" y="452" width="84" height="88" rx="3"/>
+                <line class="doors" x1="250" y1="458" x2="250" y2="540"/>
+            </g>
+        </g>
+    </svg>
+
+    <p id="status" role="status"></p>
+</main>
+</body>
+</html>

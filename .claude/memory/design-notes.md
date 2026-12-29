@@ -165,6 +165,15 @@ real database reports.
 
 - The controller returns the `SseEmitter` once, to open the channel. The presenter writes
   to it.
+- The snapshot is presented while the opening request is still being handled, before the
+  controller has returned the emitter. That is safe. The documentation is silent, but the
+  source of `ResponseBodyEmitter` is not: a `send` made before the emitter is initialised
+  is kept, and replayed in order, under the emitter's lock, once the return value handler
+  initialises it. An early `complete()` is kept the same way. An early `send` cannot fail
+  for its caller: a failure surfaces when the kept events are written, in the framework's
+  own error handling. An integration test pins this on the version in use.
+- The event which reports a failure is named `failure`. `error` is taken: an
+  `EventSource` raises it for a broken connection, to the same listeners.
 - Plain HTML, SVG and CSS. Cross-section view: floors as horizontal lines, the shaft left
   of centre, a car on cables, stick figures or avatars for people.
 - One call button on each floor, lit while its call is pending. The car's panel is fixed
@@ -178,13 +187,32 @@ Two interactions, built end to end before the rest is designed in detail. Togeth
 exercise the whole path: request, use case, transaction, write, presentation after the
 commit, event, change on the page. A reload then proves persistence.
 
-- **Person looks at the elevator.** Opening the page. Registering the emitter is plumbing
-  and stays in the web adapter. The snapshot reads state, so it goes through the core. It
-  is passed nothing and writes nothing.
+- **Person walks up to the elevator.** Opening the page. Registering the emitter is
+  plumbing and stays in the web adapter. The snapshot reads state, so it goes through the
+  core. It is passed nothing and writes nothing.
 - **Person calls the elevator.** It is passed one floor and nothing about the person: the
   system cannot know who pressed. It registers a pending call, and registering one twice
   changes nothing. It presents the call button of that floor as lit, on both paths. It
   does not start the car or open the doors: that is for "time passes".
+
+Implemented. What was decided on the way:
+
+- **One row per pending call, the floor as primary key, no version.** The primary key is
+  the detector: calls from two floors never conflict, and two from the same floor
+  converge. A set kept in one row would lose a call under a concurrent write unless it
+  were versioned, and a versioned row would name an aggregate before "time passes" has
+  shown what changes together. It would also force the retry-or-present question now.
+- **The use case has one path, not two.** It does not read before it writes: a read
+  followed by an insert has no detector of its own and would only narrow the window. So
+  "registering twice changes nothing" lives in the contract of the port and in the
+  insert, not in a method of the model. This is the price of the provisional storage.
+- **The presenter states what is true, `presentCallPending`**, not what was done. A call
+  "registered" would be false the second time.
+- **No `Call` type.** A call is a floor, so the pending calls are a `Set<Floor>`.
+  `Floor` sits directly in `core.model`: no aggregate claims it yet.
+- **The page draws only what the slice drives**, plus a car which does not move. There is
+  no person and no panel: whereabouts and destinations are not state yet. That the floors
+  are five is written twice, in `Floor` and in the drawing.
 
 Accepted knowingly: where the pending calls are stored is provisional. "Time passes"
 reads the whole state and will probably pull everything it reads under one version.
@@ -294,14 +322,19 @@ car may pause visibly at every floor. A short tick should hide it.
   selects the floor the car is on; a call from any floor at any time.
 - **When a person's action loses a version conflict**, is it retried, or is the person
   shown that it lost? The answer may differ from one step to another.
-- **Events sent before the controller has returned the emitter.** The snapshot is
-  presented while the opening request is still being handled. To check in the framework
-  documentation before the first vertical.
+- **A snapshot can be overtaken.** "Walks up to the elevator" reads the state, then
+  presents it. An event presented by another thread between the two reaches the page
+  first, and the snapshot which follows does not contain it. With one tab and no tick the
+  window is hardly reachable. "Time passes" makes it real: an order between the snapshot
+  and the events is needed, or the page must be able to tell a stale snapshot.
+- **A presenter which cannot reach the page stays silent.** `OpenEmitter` drops the event
+  and logs. Nobody is waiting on the other end, but an interaction then ends with no
+  presentation the person could see. To revisit with reconnect support.
 
 ## Order of work
 
-1. The first vertical: the page, the emitter, "person looks at the elevator", "person
-   calls the elevator".
+1. The first vertical: the page, the emitter, "person walks up to the elevator", "person
+   calls the elevator". Done.
 2. "Time passes", walked through on paper first: it decides the shape of the state.
 3. Entering, selecting a destination, exiting.
 4. The conflict demonstrations, and several clients perhaps later.

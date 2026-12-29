@@ -23,14 +23,10 @@ class ArchitectureTest {
                     .that().resideInAPackage("..core..")
                     .should().dependOnClassesThat().resideInAPackage("org.springframework..");
 
-    /*
-        Allowed to match nothing until the first summary goal has its package.
-     */
     @ArchTest
     static final ArchRule useCasesMustNotDependOnEachOther =
             slices().matching("..core.usecase.(**)")
-                    .should().notDependOnEachOther()
-                    .allowEmptyShould(true);
+                    .should().notDependOnEachOther();
 
     @ArchTest
     static final ArchRule adaptersMustNotDependOnEachOther =

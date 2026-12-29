@@ -23,9 +23,10 @@ serves five floors, shown live in the browser.
 
 ## Status
 
-The project is set up: build, packages, database, architecture test. There is no domain,
-use case or UI code. The vocabulary, the main scenario and the interactions are agreed.
-Next: the first vertical (see `design-notes.md` §The first vertical).
+The first vertical is implemented end to end: the page, the emitter, "person walks up to
+the elevator" and "person calls the elevator". Nothing serves a call yet, so a lit call
+button stays lit and the car does not move. Next: "time passes", walked through on paper
+first (see `design-notes.md` §Order of work).
 
 ## Glossary
 
@@ -45,17 +46,30 @@ Next: the first vertical (see `design-notes.md` §The first vertical).
 
 ## Interactions
 
-All of *PersonTakesElevatorRide*. None is implemented. The main scenario is in
+All of *PersonTakesElevatorRide* (`core.usecase.ride`). The main scenario is in
 `project-context-extended.md`.
 
-| Interaction | Initiated by | Passed |
+| Interaction | Initiated by | Passed | Input-port method |
+|---|---|---|---|
+| person walks up to the elevator | person, on opening the page | nothing | `personWalksUpToElevator()` |
+| person calls the elevator | person | a floor | `personCallsElevator(int floor)` |
+| person enters the car | person | to be decided | not implemented |
+| person selects a destination | person | a floor | not implemented |
+| person exits the car | person | to be decided | not implemented |
+| time passes | the scheduled thread | nothing | not implemented |
+
+## Requests and events
+
+| Request | Interaction | Answer |
 |---|---|---|
-| person looks at the elevator | person, on opening the page | nothing |
-| person calls the elevator | person | a floor |
-| person enters the car | person | to be decided |
-| person selects a destination | person | a floor |
-| person exits the car | person | to be decided |
-| time passes | the scheduled thread | nothing |
+| `GET /elevator/events` | person walks up to the elevator | the event stream |
+| `POST /elevator/calls`, parameter `floor` | person calls the elevator | 204, no content |
+
+| Event | Data | Presenter method |
+|---|---|---|
+| `snapshot` | `{"pendingCalls":[2,4]}` | `presentElevatorAsItStands` |
+| `call-pending` | `{"floor":4}` | `presentCallPending` |
+| `failure` | `{"message":"..."}` | `presentInvalidParametersError`, `presentError` |
 
 ## Stack
 
@@ -70,26 +84,26 @@ All of *PersonTakesElevatorRide*. None is implemented. The main scenario is in
 | Tests | JUnit, `spring-boot-starter-webmvc-test` (MockMvc), ArchUnit 1.5.1, Testcontainers (PostgreSQL) for `*IT` |
 | Security | none: no authentication, no actor assertion |
 | Database | PostgreSQL 15.12 from `docker-compose.yaml` (host port **5434**, database `elevatordb`) |
-| Schema | Flyway (`spring-boot-starter-flyway`), `src/main/resources/db/migration`; no migration written yet |
+| Schema | Flyway (`spring-boot-starter-flyway`), `src/main/resources/db/migration`; one table so far, `pending_call` (`V1.0`) |
 | Persistence adapter | Spring Data JDBC (`spring-boot-starter-data-jdbc`) + MapStruct 1.6.3 |
 
 ## Package structure
 
-Root package `com.github.elevator` (holds `ElevatorApplication`). Each package below
-holds only its `package-info.java` for now.
+Root package `com.github.elevator` (holds `ElevatorApplication`).
 
-| Package | Content |
-|---|---|
-| `core.model` | the domain, one sub-package per aggregate root |
-| `core.port` | output ports, one sub-package per kind of operation; no presenter ports |
-| `core.usecase` | one sub-package per summary goal: input port, use case, presenter output port |
-| `infrastructure.config` | composition root |
-| `infrastructure.adapter.web` | controllers, SSE presenters, the one open emitter |
-| `infrastructure.adapter.scheduling` | the scheduled thread which calls "time passes" |
-| `infrastructure.adapter.persistence` | versioned state |
-| `infrastructure.adapter.transaction` | transaction demarcation |
+| Package | Content | Holds today |
+|---|---|---|
+| `core.model` | the domain; a sub-package per aggregate root once aggregates are named | `Floor`, `InvalidDomainObjectError`, `DomainValidation` |
+| `core.port` | output ports, one sub-package per kind of operation; no presenter ports | `ErrorHandlingPresenterOutputPort`, `persistence.PersistenceGatewayOutputPort`, `transaction.TransactionOperationsOutputPort` |
+| `core.usecase` | one sub-package per summary goal: input port, use case, presenter output port | `ride.PersonTakesElevatorRide{InputPort,UseCase,PresenterOutputPort}` |
+| `infrastructure.config` | composition root | `UseCaseConfig` |
+| `infrastructure.adapter.web` | controllers, SSE presenters, the one open emitter | `ElevatorController`, `SsePersonTakesElevatorRidePresenter`, `OpenEmitter`, the event classes |
+| `infrastructure.adapter.scheduling` | the scheduled thread which calls "time passes" | nothing yet |
+| `infrastructure.adapter.persistence` | the stored state | `JdbcPersistenceGatewayAdapter`, `PendingCallRepository`, `PendingCallDbEntity`, `PersistenceMapper` |
+| `infrastructure.adapter.transaction` | transaction demarcation | `SpringTransactionAdapter` |
 
-The page and its assets go under `src/main/resources/static/`.
+The page is `src/main/resources/static/`: `index.html` (the SVG), `elevator.css`,
+`elevator.js`.
 
 `ArchitectureTest` enforces: core depends on neither infrastructure nor Spring, use
 cases do not depend on each other, adapters do not depend on each other.
