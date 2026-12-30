@@ -55,16 +55,17 @@ No up and down. The direction of a call only lets a car under way ignore a call 
 the other direction, which needs more traffic than one car and one person produce. A call
 is a floor. The distinction may come back later.
 
-### The person's steps are methods, the system's steps are outcomes of "time passes"
+### The person's steps are methods, the system's steps are outcomes of "clock ticks"
 
 Each step the person initiates is a `void` method of the input port, named almost
 verbatim after the step. The use case orchestrates the presentation through an output
 port and returns nothing to the controller.
 
-The system has one interaction, "time passes". A scheduled thread calls it and passes
-nothing. The use case loads the state, determines the one transition which is due now
-(start the car, pass a floor, stop, open the doors, close the doors, or none), applies it
-in one transaction and presents the matching outcome. One transition per tick.
+All the steps of the system sit behind one interaction, "clock ticks", which these notes
+called "time passes" until it was named. A scheduled thread calls it and passes nothing.
+The use case loads the state, determines the one transition which is due now (start the
+car, pass a floor, stop, open the doors, close the doors, or none), applies it in one
+transaction and presents the matching outcome. One transition per tick.
 
 Why one interaction and not one per system step:
 
@@ -94,6 +95,22 @@ Rejected:
   animation ends. It is legitimate for physical facts, but starting the car and closing
   the doors are decisions, and the server would no longer own the timing.
 
+### The clock is the actor, and it ticks
+
+The time-triggered interaction is "clock ticks", `clockTicks()`. The methodology names
+`system` as the actor of a step run on a schedule. It was not chosen here:
+
+- With `system` as its subject, the method would read as a step of the system, which is
+  what the section above says it is not.
+- With the clock, every method of the input port is a stimulus from outside the system:
+  the person does something, or the clock ticks. The steps of the system then appear on
+  the presenter port only. The contrast the demo is about shows in two interfaces.
+- The scenario keeps "system" as the actor of its steps. The clock initiates the
+  interaction which carries them out.
+
+The clock has two faces. It ticks, on the driving side, and passes nothing. It can be
+read, on the driven side: the use case asks a port for the time, once per tick.
+
 ### What is due is derived, never stored
 
 The transition which is due follows from the state and the current time.
@@ -105,20 +122,55 @@ The transition which is due follows from the state and the current time.
   state. The test for any field: would it still matter if the use case were rewritten
   with different steps?
 
-### No aggregate structure yet
+### One aggregate, `Elevator`, under one version
 
-The interactions are identified first, then what each one is passed, then what has to be
-persisted between them. Aggregates are named when the interactions show which data
-changes together. Until then `Elevator`, `Floor` and the like are vocabulary, not
-commitments.
+The interactions were identified first, then what each one is passed, then what has to
+be persisted between them. No aggregate was named until "clock ticks" had been walked
+tick by tick over the main scenario. The walk showed:
 
-What has to be persisted, as far as the main scenario shows:
+- Every guard reads the same facts: the car's floor, whether it is moving, the doors,
+  what is pending, the time. No guard reads anything else.
+- No step of the person writes the car or the doors. The person only adds to what is
+  pending, and only "opens the doors" removes from it.
+- The example takes about 185 ticks, and 11 of them write. A tick with nothing due
+  writes nothing.
 
-- the floors with a pending call;
-- the pending destinations;
-- the car's floor, whether it is moving, its direction, and when it reaches the next
-  floor;
-- whether the doors are open, and when they opened.
+So there is one aggregate, `Elevator`, stored as one row with one version. It holds:
+
+- the car's floor: where it stands, or the floor it left last;
+- one of three situations: stopped with its doors closed, stopped with its doors open
+  since an instant, moving and arriving at the next floor at an instant;
+- the direction of its current or last travel;
+- the pending calls, and the pending destinations once an interaction registers them.
+
+Every interaction which writes loads the elevator, calls one method of it and saves it
+under the version. `pending_call` is dropped and its content moves into the row. The
+migration seeds the elevator: the car at floor 1, its doors closed, the direction up,
+nothing pending. How the pending floors are stored within the row is left to the
+implementation.
+
+Correctness does not require one version. A call and a transition, interleaved in any
+way, give what one of the two serial orders gives, with or without a version: a guard
+which reads the pending floors a moment too early decides as if the call had come a
+moment later, and only a tick removes what is pending. A conflict between a call and a
+tick is therefore an artefact of the boundary, not of the domain. The boundary was
+chosen for what it buys:
+
+- The state machine has one state, so the choice of the transition is a method of one
+  aggregate (§The choice of the transition lives in the model).
+- The version is a total order of everything the page is told (§Every event carries the
+  elevator as it stands).
+- The contention the demo sets out to show exists between the two actors there are,
+  with no contrived second writer.
+
+The price: calling the elevator is no longer one idempotent insert. It becomes load,
+change, versioned save, with a reaction to losing (§Losing a version conflict). The
+boundary of the aggregate is the boundary of contention, and the demo says so instead of
+hiding it.
+
+Rejected: a versioned `Car`, with the pending calls left as one row each. It is the
+minimal boundary. The person would then never contend with the tick, and nothing would
+order their events.
 
 ### The car moves floor by floor
 
@@ -193,14 +245,14 @@ commit, event, change on the page. A reload then proves persistence.
 - **Person calls the elevator.** It is passed one floor and nothing about the person: the
   system cannot know who pressed. It registers a pending call, and registering one twice
   changes nothing. It presents the call button of that floor as lit, on both paths. It
-  does not start the car or open the doors: that is for "time passes".
+  does not start the car or open the doors: that is for "clock ticks".
 
 Implemented. What was decided on the way:
 
 - **One row per pending call, the floor as primary key, no version.** The primary key is
   the detector: calls from two floors never conflict, and two from the same floor
   converge. A set kept in one row would lose a call under a concurrent write unless it
-  were versioned, and a versioned row would name an aggregate before "time passes" has
+  were versioned, and a versioned row would name an aggregate before "clock ticks" has
   shown what changes together. It would also force the retry-or-present question now.
 - **The use case has one path, not two.** It does not read before it writes: a read
   followed by an insert has no detector of its own and would only narrow the window. So
@@ -214,37 +266,152 @@ Implemented. What was decided on the way:
   no person and no panel: whereabouts and destinations are not state yet. That the floors
   are five is written twice, in `Floor` and in the drawing.
 
-Accepted knowingly: where the pending calls are stored is provisional. "Time passes"
-reads the whole state and will probably pull everything it reads under one version.
+Accepted knowingly: where the pending calls are stored was provisional. The design of
+"clock ticks" has decided it: they move into the elevator's row (§One aggregate,
+`Elevator`, under one version). The first two decisions above hold until that is
+implemented.
+
+### The transitions
+
+The situations and conditions below partition the states, so at most one transition is
+due in any state.
+
+| Situation | Condition | Due | Effect |
+|---|---|---|---|
+| moving | the arrival is not reached | nothing | |
+| moving | the arrival is reached, nothing pending at the floor reached | passes a floor | updates the floor, sets the next arrival |
+| moving | the arrival is reached, something pending at the floor reached | stops | updates the floor, stops moving |
+| stopped, doors open | open for less than the dwell time | nothing | |
+| stopped, doors open | the dwell time has elapsed | closes the doors | closes the doors |
+| stopped, doors closed | something pending at its floor | opens the doors | opens the doors, records when, serves the call and the destination of that floor |
+| stopped, doors closed | nothing pending at its floor, something elsewhere | starts the car | sets the direction, moving, and the arrival at the next floor |
+| stopped, doors closed | nothing pending | nothing | |
+
+A moving car always has something pending ahead of it:
+
+- it holds when the car starts, since the direction is chosen towards a pending floor;
+- passing a floor preserves it, since the floor passed was not pending;
+- nothing pending is removed while the car moves: only "opens the doors" removes, and a
+  person only adds.
+
+So the car never runs past the first or the last floor. This holds as long as nothing can
+be cancelled.
+
+Two things the first sketch of this table did not say:
+
+- The direction is kept while the car is stopped: the rule for the direction reads it.
+- "Moving with its doors open" and "moving with nothing pending ahead" are refused when
+  an `Elevator` is constructed, so a row in such a state cannot be loaded.
+
+### The direction
+
+The car keeps its direction while a floor is pending beyond it that way; otherwise it
+reverses. The rule is evaluated only by "starts the car". The initial direction is up.
+
+- Nearest first was rejected: it makes the car oscillate, and the car was already meant
+  to keep going one way before it reverses (§The car moves floor by floor).
+- A car which has been idle for long keeps its last direction as the tie-break. Clearing
+  it would add a state, for a case which needs two calls within one tick.
+
+### The choice of the transition lives in the model
+
+`Elevator` answers which transition is due at an instant. It has one method per
+transition, and each refuses when it is not due. `clockTicks()` reads the time, loads the
+elevator, asks, and then has one branch per transition: apply, write, present. Each
+branch is a line of the scenario.
+
+- The methodology starts from procedural use cases and moves behaviour into an aggregate
+  on evidence. The walk is that evidence: all five guards read one state and nothing
+  else.
+- The guards and the effects are laws of the elevator, true under any use case. What
+  belongs to the use case is the tick as an interaction: one transition per tick, giving
+  up on a conflict, which outcome is presented.
+- The check over the reachable states becomes a plain unit test over values, with no
+  port mocked: about a thousand states with calls only, when time is left out.
+
+### Every path of a tick presents once
+
+| Outcome | Presenter method | Event |
+|---|---|---|
+| the car started | `presentCarStarted` | `car-started` |
+| a floor was passed | `presentFloorPassed` | `floor-passed` |
+| the car stopped | `presentCarStopped` | `car-stopped` |
+| the doors opened, the floor is served | `presentDoorsOpened` | `doors-opened` |
+| the doors closed | `presentDoorsClosed` | `doors-closed` |
+| nothing was due | `presentNothingDue` | none |
+| the tick lost a version conflict | `presentTransitionDeferred` | none yet, logged |
+
+- A tick on which nothing is due presents that nothing was due, and the presenter
+  renders nothing. "Exactly one presentation on every path" has no exception: a use case
+  test can then tell "decided that nothing was due" from "fell through", and what to
+  render stays the presenter's decision.
+- A tick which loses a version conflict presents the transition as deferred. For now the
+  presenter logs it. It is the one place where the page could show that a conflict
+  happened: its event comes with the conflict demonstrations.
+
+### Every event carries the elevator as it stands
+
+Every event carries the whole state of the elevator and its version, the snapshot
+included. The name of the event says what just happened.
+
+- The page keeps the highest version it has drawn and ignores anything which is not
+  newer. A new connection resets it.
+- This answers the snapshot which is overtaken. "Walks up to the elevator" reads the
+  state, another thread commits and presents, and the snapshot which follows is older
+  than what the page has drawn: it is dropped. So is an event which arrives after a later
+  one, since presentations follow commits on different threads, in no guaranteed order.
+- Nothing is lost by dropping: the newer state contains the older change.
+- A snapshot taken while the car moves has to draw a moving car anyway, so the page
+  needs one function which draws a state. Every event reuses it.
+- For a moving car the event gives the time left until the arrival, not the instant:
+  the page's clock is not the server's.
+
+Rejected: events which carry only what changed, with a version. The page would have to
+detect a gap and ask for a snapshot again.
+
+### Timing
+
+- **Tick: 100 ms, with a fixed delay**, so a tick never overlaps the previous one. The
+  period is a setting of the scheduling adapter: what is due does not depend on it.
+- **Travel: 2 s per floor. Dwell: 4 s.** Constants of the model, like the five floors.
+- The time is read once per tick, through a driven port. The scenario test controls that
+  port.
+- **Starting: the time of the tick plus the travel time. Passing: the previous planned
+  arrival plus the travel time. Opening: the time of the tick.** Lateness cannot
+  accumulate within a run, and a stop absorbs it.
+- A passed floor is noticed at most one tick late: a pause of 50 ms on average, and the
+  next leg is shortened by as much.
+- A tick more than one travel time late computes the next arrival from its own time.
+  Otherwise the car would jump one floor per tick after a breakpoint or a restart.
+
+### Losing a version conflict
+
+- **A tick gives up.** The next tick decides again on fresh state, 100 ms later.
+- **A call is retried.** The intent stays valid whatever else changed, so presenting the
+  loss would hand the system's bookkeeping to the person. Each attempt is a fresh load, a
+  change, and a transaction block which returns a loss value. After three losses a named
+  outcome is presented. A second loss in a row is hardly reachable: the next tick is
+  100 ms away.
+- The asymmetry: the tick has a next tick, the person has no next press.
+- "Registering a call twice changes nothing" moves from the insert into the model.
+
+### A call from the floor where the doors stand open
+
+It is registered like any other. The doors close, then reopen for it: the ordinary
+"opens the doors" serves it, and "calls the elevator" needs no special case.
+
+Having such a call hold the doors instead would write what "closes the doors" reads. It
+would be a true conflict between the person and the tick, and is a candidate for the
+conflict demonstrations.
 
 ## Recommended, to follow unless there is a good reason not to
 
 ### Behaviour
 
 - Success is presented only after the commit.
-- A tick which loses a version conflict gives up. The next tick decides again on fresh
-  state.
-- A person's action which loses a version conflict is retried, or a named conflict
-  outcome is presented.
 - Whatever "closes the doors" reads is written under the same version as whatever a
   door-open button writes. Otherwise pressing "open" and closing the doors can both commit
-  (write skew).
-- The arrival at the next floor is computed from the previous planned arrival, not from
-  the moment the tick ran, so that lateness does not accumulate.
-
-### Transitions, a starting sketch
-
-| Transition | Due when | Effect |
-|---|---|---|
-| starts the car | stopped, doors closed, nothing pending at its floor, something pending elsewhere | sets the direction, moving, and the arrival at the next floor |
-| passes a floor | moving, the arrival has passed, nothing pending at the floor reached | updates the floor, sets the next arrival |
-| stops | moving, the arrival has passed, something pending at the floor reached | updates the floor, stops moving |
-| opens the doors | stopped, doors closed, something pending at its floor | opens the doors, records when, serves the call and the destination of that floor |
-| closes the doors | the doors have been open for the dwell time | closes the doors |
-
-To check when "time passes" is designed: at most one row is true in any state, and a
-moving car always has something pending ahead of it. The second holds as long as nothing
-can be cancelled.
+  (write skew). With one version for the whole elevator this holds by construction.
 
 ### Page
 
@@ -252,9 +419,10 @@ can be cancelled.
   SSE.
 - A new connection replaces the previous emitter: a page reload already opens a second
   one.
-- Named events, one `move` per floor with its duration. JavaScript sets
-  `transform: translateY(...)` on the car's SVG group with a `linear` transition. The
-  server owns timing and arrival.
+- Events are named after what happened, and each carries the state (§Every event carries
+  the elevator as it stands). For a moving car, JavaScript sets
+  `transform: translateY(...)` on the car's SVG group with a `linear` transition which
+  lasts the time left. The server owns timing and arrival.
 - A person aboard is drawn inside the car's group and so moves with it. An SVG `clipPath`
   keeps the long cable inside the shaft.
 - The panel is labelled "Inside the elevator: Anna" and disabled when she is not aboard.
@@ -262,16 +430,17 @@ can be cancelled.
 - `new SseEmitter(0L)` will do at first. Timeouts and heartbeats come with reconnect
   support.
 
-Untested risk: if a passed floor is noticed only on the tick after its arrival time, the
-car may pause visibly at every floor. A short tick should hide it.
+Untested risk: a passed floor is noticed up to one tick after its arrival, so the car may
+pause visibly at every floor. A tick of 100 ms should hide it (§Timing).
 
 ### Tests
 
 - A scenario test with a controllable clock which reads like the use case: it calls each
-  step of the person, lets time pass, and asserts after each. Extensions are short
+  step of the person, lets the clock tick, and asserts after each. Extensions are short
   variations.
 - A check over the reachable states: no unfinished ride with neither a transition due nor
-  an actor able to act.
+  an actor able to act. It is a unit test over values (§The choice of the transition
+  lives in the model).
 - Teaching exercise: put the door-open button under a version of its own, show the write
   skew, move it back.
 
@@ -281,17 +450,21 @@ car may pause visibly at every floor. A short tick should hide it.
   to assert its actor through a security port. This demo leaves that out on purpose.
 - **A step of the system is not a method.** `clean-ddd-core.md` §Cockburn-Jacobson
   concepts maps an interaction to a `void` method of the input port. The system's lines of
-  the scenario get none: they are internal state changes behind the one interaction "time
-  passes". This is the contrast the demo is about, not an oversight.
-- **Where the choice of the transition lives.** It reads as a state machine, hence as
-  domain logic. But `clean-ddd-core.md` §Aggregate emergence starts from procedural use
-  cases over simple data structures, and moves behaviour into an aggregate once the use
-  cases have shown where it belongs. The honest first version may therefore be a private
-  step of the use case. To decide when "time passes" is designed.
-- **A tick on which nothing is due presents nothing (open).** `clean-ddd-core.md`
-  §Presentation is terminal wants exactly one `present*` on every path. The same question
-  arises for a tick which loses a version conflict. Either it is a named exception, for an
-  interaction no actor is waiting on, or the outcome is presented and the presenter
+  the scenario get none: they are internal state changes behind the one interaction
+  "clock ticks". This is the contrast the demo is about, not an oversight.
+- **The clock, not the system, is the actor of the scheduled interaction.**
+  `clean-ddd-core.md` §Interaction method names gives `system` for a step run on a
+  schedule. That fits a step which is itself the goal, such as an initialisation. Here
+  the tick is a stimulus and the steps are its outcomes (§The clock is the actor, and it
+  ticks).
+- **The choice of the transition lives in the model from the start.**
+  `clean-ddd-core.md` §Aggregate emergence starts from procedural use cases over simple
+  data structures, and moves behaviour into an aggregate once the use cases have shown
+  where it belongs. The first version would then be a private step of the use case. It is
+  not: the walk on paper showed where the behaviour belongs before any code was written.
+- **A tick on which nothing is due still presents.** `clean-ddd-core.md` §Presentation is
+  terminal wants exactly one `present*` on every path. It is kept without exception, also
+  for a tick which loses a version conflict, although no actor is waiting: the presenter
   renders nothing.
 - **An invalid floor is a presented outcome.** `clean-ddd-core.md` §6 has the input port
   accept the floor as a literal and build the value object inside the interaction, as a
@@ -300,33 +473,38 @@ car may pause visibly at every floor. A short tick should hide it.
 - **The state is contested.** The scheduled thread and the person write the same state,
   so `persistence-and-transactions.md` points to the transaction block which returns a
   loss value, with the reaction as a plain statement after it. That value is where "give
-  up" and "retry or present the conflict" part ways.
+  up" and "retry" part ways (§Losing a version conflict).
+- **A retry runs the transaction block more than once.** `clean-ddd-core.md` §9 gives an
+  interaction which writes one transaction block. A call which loses is retried, so its
+  block may run up to three times. Each attempt is a fresh load and a fresh block, at
+  most one commits, and there is still one presentation, last.
+- **The version orders the events.** `persistence-and-transactions.md` §The real defense
+  has the version ride on the model, opaque to the domain. The domain still computes
+  nothing with it, but the presenter reads it and the page compares it. This second use
+  relies on the version growing by one with every commit of the one row.
 
 ## Open questions
 
-- **Name of the time-triggered interaction.** `clean-ddd-core.md` §Interaction method
-  names gives `system` as the actor of a step run on a schedule. The discussion called the
-  actor "the clock". One of the two has to be chosen, with its predicate.
-- **A call made from the floor where the car stands with its doors open.** The first
-  vertical registers it regardless, so the doors will close and reopen for it. Avoiding
-  that means "calls the elevator" reads the car's state. Revisit with "time passes".
 - **The doors close whether or not a destination was selected?** Proposed: yes, by time
   alone, with "the doors close before a destination is selected" as an extension. The
-  author wants to come back to it.
-- **The rule for the direction** when floors are pending both above and below the car.
-- **What is written under one version**, and so which aggregates there are. Pending
-  calls, pending destinations, the car and the doors are all read by "time passes".
+  transitions as agreed close them by time alone. The author wants to come back to it.
 - **Is the person's whereabouts state of the system?** The page needs it, and so does the
-  panel. Entering and exiting have preconditions over the car and the doors.
+  panel. Entering and exiting have preconditions over the car and the doors. If it is
+  state, does it join the elevator's version, which is what orders the events?
 - **The remaining extensions**: the doors close before the person enters; the person
   selects the floor the car is on; a call from any floor at any time.
-- **When a person's action loses a version conflict**, is it retried, or is the person
-  shown that it lost? The answer may differ from one step to another.
-- **A snapshot can be overtaken.** "Walks up to the elevator" reads the state, then
-  presents it. An event presented by another thread between the two reaches the page
-  first, and the snapshot which follows does not contain it. With one tab and no tick the
-  window is hardly reachable. "Time passes" makes it real: an order between the snapshot
-  and the events is needed, or the page must be able to tell a stale snapshot.
+- **When another step of the person loses a version conflict.** A call is retried
+  (§Losing a version conflict). Entering, selecting a destination and exiting are decided
+  with their interactions: a retry decides again on fresh state, and a precondition may
+  no longer hold there.
+- **A call which holds the doors.** A call from the floor where the doors stand open
+  could reset their dwell instead of being registered. To decide with the conflict
+  demonstrations.
+- **How the page shows a deferred transition**, and whether a retried call is shown at
+  all. To decide with the conflict demonstrations.
+- **A tick which fails, fails again 100 ms later.** With the database down, the failure
+  would be logged and presented ten times a second. To look at when "clock ticks" is
+  implemented.
 - **A presenter which cannot reach the page stays silent.** `OpenEmitter` drops the event
   and logs. Nobody is waiting on the other end, but an interaction then ends with no
   presentation the person could see. To revisit with reconnect support.
@@ -335,6 +513,7 @@ car may pause visibly at every floor. A short tick should hide it.
 
 1. The first vertical: the page, the emitter, "person walks up to the elevator", "person
    calls the elevator". Done.
-2. "Time passes", walked through on paper first: it decides the shape of the state.
+2. "Clock ticks". Walked through on paper: done, and it decided the shape of the state.
+   The implementation comes next, with calls only: destinations come with step 3.
 3. Entering, selecting a destination, exiting.
 4. The conflict demonstrations, and several clients perhaps later.

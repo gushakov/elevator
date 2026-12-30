@@ -23,25 +23,25 @@ its doors closed; nothing is pending.
 | # | Actor | Step | Carried out by |
 |---|---|---|---|
 | 1 | person | calls the elevator from their floor [4] | person calls the elevator |
-| 2 | system | starts the car towards the pending call [up] | time passes |
-| 3 | system | the car reaches the next floor; nothing is pending there, it continues [2, then 3] | time passes |
-| 4 | system | the car reaches the next floor; a call is pending there, it stops [4] | time passes |
-| 5 | system | opens the doors; the call is served | time passes |
+| 2 | system | starts the car towards the pending call [up] | clock ticks |
+| 3 | system | the car reaches the next floor; nothing is pending there, it continues [2, then 3] | clock ticks |
+| 4 | system | the car reaches the next floor; a call is pending there, it stops [4] | clock ticks |
+| 5 | system | opens the doors; the call is served | clock ticks |
 | 6 | person | enters the car | person enters the car |
 | 7 | person | selects a destination [2] | person selects a destination |
-| 8 | system | closes the doors | time passes |
-| 9 | system | starts the car towards the pending destination [down] | time passes |
-| 10 | system | the car reaches the next floor; nothing is pending there, it continues [3] | time passes |
-| 11 | system | the car reaches the next floor; a destination is pending there, it stops [2] | time passes |
-| 12 | system | opens the doors; the destination is served | time passes |
+| 8 | system | closes the doors | clock ticks |
+| 9 | system | starts the car towards the pending destination [down] | clock ticks |
+| 10 | system | the car reaches the next floor; nothing is pending there, it continues [3] | clock ticks |
+| 11 | system | the car reaches the next floor; a destination is pending there, it stops [2] | clock ticks |
+| 12 | system | opens the doors; the destination is served | clock ticks |
 | 13 | person | exits the car | person exits the car |
-| 14 | system | closes the doors | time passes |
+| 14 | system | closes the doors | clock ticks |
 
 **Postcondition:** the person stands on the destination floor; the car is stopped there
 with its doors closed; nothing is pending.
 
 - Steps 3 and 10 repeat once per floor passed, and not at all between adjacent floors.
-- Each system step is one transition, applied by one run of "time passes".
+- Each system step is one transition, applied by one run of "clock ticks".
 - "Person walks up to the elevator" is not a step: it presents the current state when the
   page opens.
 - Extensions are not agreed yet (`design-notes.md` §Open questions).

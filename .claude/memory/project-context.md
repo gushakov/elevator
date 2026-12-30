@@ -25,8 +25,8 @@ serves five floors, shown live in the browser.
 
 The first vertical is implemented end to end: the page, the emitter, "person walks up to
 the elevator" and "person calls the elevator". Nothing serves a call yet, so a lit call
-button stays lit and the car does not move. Next: "time passes", walked through on paper
-first (see `design-notes.md` §Order of work).
+button stays lit and the car does not move. Next: "clock ticks", which is designed on
+paper and not implemented (see `design-notes.md` §Order of work).
 
 ## Glossary
 
@@ -42,7 +42,8 @@ first (see `design-notes.md` §Order of work).
 | destination button | a numbered button of the panel |
 | destination | a request, made from inside the car, to be taken to a floor |
 | pending | said of a call or a destination which the car has not served yet |
-| tick | one run of the scheduled thread |
+| clock | the actor which makes time pass for the elevator: it ticks, and it can be read |
+| tick | one beat of the clock, which is one run of the scheduled thread |
 
 ## Interactions
 
@@ -56,7 +57,7 @@ All of *PersonTakesElevatorRide* (`core.usecase.ride`). The main scenario is in
 | person enters the car | person | to be decided | not implemented |
 | person selects a destination | person | a floor | not implemented |
 | person exits the car | person | to be decided | not implemented |
-| time passes | the scheduled thread | nothing | not implemented |
+| clock ticks | the clock, through the scheduled thread | nothing | `clockTicks()`, not implemented |
 
 ## Requests and events
 
@@ -98,7 +99,7 @@ Root package `com.github.elevator` (holds `ElevatorApplication`).
 | `core.usecase` | one sub-package per summary goal: input port, use case, presenter output port | `ride.PersonTakesElevatorRide{InputPort,UseCase,PresenterOutputPort}` |
 | `infrastructure.config` | composition root | `UseCaseConfig` |
 | `infrastructure.adapter.web` | controllers, SSE presenters, the one open emitter | `ElevatorController`, `SsePersonTakesElevatorRidePresenter`, `OpenEmitter`, the event classes |
-| `infrastructure.adapter.scheduling` | the scheduled thread which calls "time passes" | nothing yet |
+| `infrastructure.adapter.scheduling` | the scheduled thread which calls "clock ticks" | nothing yet |
 | `infrastructure.adapter.persistence` | the stored state | `JdbcPersistenceGatewayAdapter`, `PendingCallRepository`, `PendingCallDbEntity`, `PersistenceMapper` |
 | `infrastructure.adapter.transaction` | transaction demarcation | `SpringTransactionAdapter` |
 
