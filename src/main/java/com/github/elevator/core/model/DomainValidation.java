@@ -17,4 +17,11 @@ public final class DomainValidation {
         return value;
     }
 
+    public static <T> T notNull(T value, String name) {
+        if (value == null) {
+            throw new InvalidDomainObjectError("%s must be given".formatted(name));
+        }
+        return value;
+    }
+
 }

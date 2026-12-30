@@ -1,4 +1,4 @@
-package com.github.elevator.core.model;
+package com.github.elevator.core.model.elevator;
 
 import lombok.Value;
 

@@ -33,4 +33,16 @@ class ArchitectureTest {
             slices().matching("..infrastructure.adapter.(*)..")
                     .should().notDependOnEachOther();
 
+    /*
+        The conflict which a versioned save can lose is raised by the persistence port and
+        reacted to by the transaction port. It belongs to neither, and sits in a package
+        of its own. This rule keeps it there: moved into the persistence port's package,
+        it would make the transaction adapter depend on that package.
+     */
+    @ArchTest
+    static final ArchRule transactionAdapterMustNotDependOnThePersistencePort =
+            noClasses()
+                    .that().resideInAPackage("..infrastructure.adapter.transaction..")
+                    .should().dependOnClassesThat().resideInAPackage("..core.port.persistence..");
+
 }

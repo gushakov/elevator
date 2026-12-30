@@ -54,8 +54,19 @@ with its doors closed; nothing is pending.
   needs its own `binary` line there before the first such file is added.
 - A use case is a prototype bean of `UseCaseConfig`, typed as its input port. A controller
   holds an `ObjectProvider` of it and takes a new instance per request.
-- An interaction which writes: literals to model objects, one `txOps.doInTransaction`
-  block with the write set and nothing else, then one presentation as the next statement.
+- An interaction which writes: literals to model objects, a load of the elevator, one
+  method of it, one `txOps.doInTransactionWithResult` block with the save and nothing
+  else, then one presentation as the next statement.
+- The block returns an outcome type which is private to the interaction: a sealed
+  interface nested in the use case, with a `@Value` class for the commit, which carries
+  the elevator as stored, and a one-constant enum for the loss.
+- The gateway returns the elevator as stored from a save. The presenter is given that
+  one, never the one which was passed to the save: only the stored one has the new
+  version.
+- "Person calls the elevator" attempts a call three times (`CALL_ATTEMPTS`), each attempt
+  with a fresh load, then presents `presentCallNotRegistered`. A call which is pending
+  already opens no transaction.
+- `Elevator` has no identity. It is equal by state, the version excluded.
 - No interaction asserts its actor (`design-notes.md` §No security, one browser tab).
 
 ## Web adapter
@@ -67,25 +78,51 @@ with its doors closed; nothing is pending.
 - The interaction of `GET /elevator/events` runs before the controller returns the
   emitter. `SseEmitter` keeps what is sent early and writes it, in order, when the
   response starts.
-- The presenter is a singleton. It maps model objects to one small `@Value` class per
-  event, serialised as JSON. Events are named in kebab case after the fact they state.
+- The presenter is a singleton. Every event about the elevator carries the same data,
+  `ElevatorEvent`: the whole elevator and its version, serialised as JSON. Only `failure`
+  differs: it carries a message (`FailureEvent`). Events are named in kebab case after the
+  fact they state.
 - No event is named `error`: an `EventSource` raises `error` itself when its connection
   fails, and a listener could not tell the two apart.
-- The page lights a call button only on `snapshot` or `call-pending`, never on the click.
+- The page has one function which draws, `draw(elevator)`. It ignores a state whose
+  version is not above the highest one drawn, lights exactly the pending calls and places
+  the car at its floor. Nothing is drawn on a click.
+- The highest version drawn is set back to 0 on the `open` event of the `EventSource`,
+  which the browser also raises when it reconnects by itself.
 - The page closes its stream on `pagehide`. Otherwise the browser aborts it on unload and
   reports it in the console as interrupted. A page restored from the back/forward cache
   reloads itself, since its stream is closed.
 - The SVG draws each floor in its own coordinates (origin at the left end of its floor
-  line, 100 units per floor). The car's group sits inside a group clipped to the shaft.
+  line, 100 units per floor). The car's group sits inside a group clipped to the shaft. It
+  is drawn at floor 1, and the script moves it with `translateY`, 100 units per floor.
 
 ## Persistence adapter
 
-- `pending_call`: one row per pending call, the floor as primary key.
-- `PendingCallRepository.insertIfAbsent` is an annotated `insert ... on conflict do
-  nothing`. `save()` cannot be used: the key is always set, so Spring Data JDBC would
-  issue an update.
-- A read wraps both the framework's fault and a row which does not make a valid model
-  object into `PersistenceOperationsError`.
+- `elevator`: one row, `id` 1 by a check constraint, with `version`, `car_floor` and
+  `pending_calls`, an `integer[]` which a check keeps within the five floors. The mapper
+  writes the floors in ascending order.
+- `ElevatorDbEntity` carries `@Version` on a primitive `long`. Spring Data JDBC takes a
+  version of 0 for a row which is not stored yet and inserts it, so the migration seeds
+  the row at version 1. An `Elevator` built in a test without a version must not be
+  saved through the real gateway.
+- The entity is a `@Value` class. The framework sets the new version through the
+  `@With` wither of that field. MapStruct takes the wither for a setter, hence the
+  ignored target `withVersion` in `PersistenceMapper`.
+- `saveElevator` catches the framework's `OptimisticLockingFailureException` first and
+  raises `OptimisticLockingError`. The broad catch after it would otherwise wrap the
+  conflict as a fault of the store.
+- A read wraps the framework's fault, a row which does not make a valid model object and
+  a missing row into `PersistenceOperationsError`.
+
+## Transaction adapter
+
+- One method, `doInTransactionWithResult(action, onLockDetected)`. It catches
+  `OptimisticLockingError` outside the `TransactionTemplate`, so after the rollback, and
+  returns the caller's loss value.
+- It refuses to run inside an active transaction (`TransactionOperationsError`) and
+  without a loss value (`NullPointerException`).
+- `OptimisticLockingError` is in `core.port.concurrency`, which both ports use and neither
+  owns.
 
 ## Database
 
@@ -108,11 +145,23 @@ with its doors closed; nothing is pending.
   `docker-compose.yaml`.
 - `PersistenceSetupIT` pins the setup: the datasource is PostgreSQL and Flyway has nothing
   pending. It also covers the start of the context.
-- An `*IT` which writes is `@Transactional` at class level, so each test is rolled back.
-  MockMvc handles a request on the test's thread, so an interaction's transaction joins
-  the test's. `JdbcPersistenceGatewayAdapterIT.noCallIsPendingAtFirst` relies on it.
+- An `*IT` which calls the gateway alone is `@Transactional` at class level, so each test
+  is rolled back (`JdbcPersistenceGatewayAdapterIT`).
+- An `*IT` in which a transaction block runs cannot be `@Transactional`: the block refuses
+  to join the test's transaction. It extends `AbstractCommittingIT`, commits, and the
+  base class puts the row back after each test (`ElevatorControllerIT`,
+  `SpringTransactionAdapterIT`).
+- `ElevatorControllerIT` holds the real gateway under `@MockitoSpyBean`. A test makes a
+  call lose a version conflict by having the spy save somebody else's call after a load
+  of the interaction, before the load returns. The conflict is then reported by
+  PostgreSQL. The answer is stubbed after the stream is opened: opening it loads too.
+- The same class reads events as name and JSON data (`SentEvent`) and asserts on fields
+  with JsonPath, not on the text of the JSON.
 - Use case tests mock every port and stub the transaction port through
-  `TransactionPortStubs.runActionsInline`, which runs the action inline like the adapter.
+  `TransactionPortStubs.runActionsInline`, which runs the action inline like the adapter
+  and returns the loss value when the action raises `OptimisticLockingError`.
+- Not covered by a test: that `V2.0` carries over the calls which were pending, and the
+  version check of the page.
 - `ElevatorControllerIT` reads the events from the response of the opening request:
   `mockMvc.perform(get("/elevator/events"))`, `request().asyncStarted()`, then
   `getResponse().getContentAsString()` after each further request.

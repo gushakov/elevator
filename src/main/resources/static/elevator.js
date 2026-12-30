@@ -2,6 +2,7 @@
 // whatever changes on the page arrives as a server-sent event.
 
 const status = document.getElementById('status');
+const car = document.querySelector('.car');
 const callButtons = new Map();
 
 document.querySelectorAll('.call-button').forEach(button => {
@@ -37,27 +38,50 @@ function showStatus(message, failure = false) {
     status.classList.toggle('failure', failure);
 }
 
+// Every event about the elevator carries the whole elevator and its version, so there is
+// one way to draw: draw the state. A state which is not newer than the one on the page is
+// ignored. Events are sent after commits, by threads which do not wait for one another,
+// so a snapshot or an event may arrive after a later one; the later one already holds
+// whatever the earlier one would have shown.
+let drawnVersion = 0;
+
+function draw(elevator) {
+    if (elevator.version <= drawnVersion) {
+        return;
+    }
+    drawnVersion = elevator.version;
+    callButtons.forEach((button, floor) => showCall(floor, elevator.pendingCalls.includes(floor)));
+    placeCar(elevator.carFloor);
+}
+
+// The car is drawn at floor 1, and a floor is 100 units high.
+function placeCar(floor) {
+    car.style.transform = 'translateY(' + (1 - floor) * 100 + 'px)';
+}
+
 // Opening this connection is the person walking up to the elevator: the first event is
 // the elevator as it stands.
 const events = new EventSource('elevator/events');
 
-events.addEventListener('snapshot', event => {
-    const snapshot = JSON.parse(event.data);
-    callButtons.forEach((button, floor) => showCall(floor, snapshot.pendingCalls.includes(floor)));
-    showStatus('');
-});
+// A new connection starts over: whatever it sends first is drawn. The browser reconnects
+// by itself, and the versions may have started again in the meantime.
+events.onopen = () => {
+    drawnVersion = 0;
+};
 
-events.addEventListener('call-pending', event => {
-    showCall(JSON.parse(event.data).floor, true);
+// What happened is in the name of the event. For now every one of them is shown the same
+// way: by drawing the elevator it carries.
+['snapshot', 'call-pending'].forEach(name => events.addEventListener(name, event => {
+    draw(JSON.parse(event.data));
     showStatus('');
-});
+}));
 
 events.addEventListener('failure', event => {
     showStatus(JSON.parse(event.data).message, true);
 });
 
 // Raised by the browser when the connection fails. It reconnects by itself, and the new
-// connection starts with a snapshot.
+// connection starts with the elevator as it stands.
 events.onerror = () => showStatus('Connection lost. Reconnecting.', true);
 
 // Leaving the page closes the stream, so that the browser does not report it as
