@@ -1,5 +1,6 @@
-package com.github.elevator.core.model;
+package com.github.elevator.core.model.elevator;
 
+import com.github.elevator.core.model.InvalidDomainObjectError;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 

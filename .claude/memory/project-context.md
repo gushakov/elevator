@@ -23,10 +23,11 @@ serves five floors, shown live in the browser.
 
 ## Status
 
-The first vertical is implemented end to end: the page, the emitter, "person walks up to
-the elevator" and "person calls the elevator". Nothing serves a call yet, so a lit call
-button stays lit and the car does not move. Next: "clock ticks", which is designed on
-paper and not implemented (see `design-notes.md` §Order of work).
+The first vertical is implemented end to end, on the `Elevator` aggregate: the page, the
+emitter, "person walks up to the elevator" and "person calls the elevator". The elevator
+is one row under one version, and every event carries it. Nothing serves a call yet, so a
+lit call button stays lit and the car does not move. Next: the second half of "clock
+ticks", from the transitions to the moving car (see `design-notes.md` §Order of work).
 
 ## Glossary
 
@@ -68,9 +69,11 @@ All of *PersonTakesElevatorRide* (`core.usecase.ride`). The main scenario is in
 
 | Event | Data | Presenter method |
 |---|---|---|
-| `snapshot` | `{"pendingCalls":[2,4]}` | `presentElevatorAsItStands` |
-| `call-pending` | `{"floor":4}` | `presentCallPending` |
-| `failure` | `{"message":"..."}` | `presentInvalidParametersError`, `presentError` |
+| `snapshot` | the elevator | `presentElevatorAsItStands` |
+| `call-pending` | the elevator | `presentCallPending` |
+| `failure` | `{"message":"..."}` | `presentCallNotRegistered`, `presentInvalidParametersError`, `presentError` |
+
+The elevator is `{"version":7,"carFloor":1,"pendingCalls":[2,4]}`.
 
 ## Stack
 
@@ -85,7 +88,7 @@ All of *PersonTakesElevatorRide* (`core.usecase.ride`). The main scenario is in
 | Tests | JUnit, `spring-boot-starter-webmvc-test` (MockMvc), ArchUnit 1.5.1, Testcontainers (PostgreSQL) for `*IT` |
 | Security | none: no authentication, no actor assertion |
 | Database | PostgreSQL 15.12 from `docker-compose.yaml` (host port **5434**, database `elevatordb`) |
-| Schema | Flyway (`spring-boot-starter-flyway`), `src/main/resources/db/migration`; one table so far, `pending_call` (`V1.0`) |
+| Schema | Flyway (`spring-boot-starter-flyway`), `src/main/resources/db/migration`; one table, `elevator`, with one row (`V2.0`) |
 | Persistence adapter | Spring Data JDBC (`spring-boot-starter-data-jdbc`) + MapStruct 1.6.3 |
 
 ## Package structure
@@ -94,20 +97,21 @@ Root package `com.github.elevator` (holds `ElevatorApplication`).
 
 | Package | Content | Holds today |
 |---|---|---|
-| `core.model` | the domain; a sub-package per aggregate root once aggregates are named | `Floor`, `InvalidDomainObjectError`, `DomainValidation` |
-| `core.port` | output ports, one sub-package per kind of operation; no presenter ports | `ErrorHandlingPresenterOutputPort`, `persistence.PersistenceGatewayOutputPort`, `transaction.TransactionOperationsOutputPort` |
+| `core.model` | the domain; a sub-package per aggregate root | `InvalidDomainObjectError`, `DomainValidation`, `elevator.Elevator`, `elevator.Floor` |
+| `core.port` | output ports, one sub-package per kind of operation; no presenter ports | `ErrorHandlingPresenterOutputPort`, `persistence.PersistenceGatewayOutputPort`, `transaction.TransactionOperationsOutputPort`, `concurrency.OptimisticLockingError` |
 | `core.usecase` | one sub-package per summary goal: input port, use case, presenter output port | `ride.PersonTakesElevatorRide{InputPort,UseCase,PresenterOutputPort}` |
 | `infrastructure.config` | composition root | `UseCaseConfig` |
-| `infrastructure.adapter.web` | controllers, SSE presenters, the one open emitter | `ElevatorController`, `SsePersonTakesElevatorRidePresenter`, `OpenEmitter`, the event classes |
+| `infrastructure.adapter.web` | controllers, SSE presenters, the one open emitter | `ElevatorController`, `SsePersonTakesElevatorRidePresenter`, `OpenEmitter`, `ElevatorEvent`, `FailureEvent` |
 | `infrastructure.adapter.scheduling` | the scheduled thread which calls "clock ticks" | nothing yet |
-| `infrastructure.adapter.persistence` | the stored state | `JdbcPersistenceGatewayAdapter`, `PendingCallRepository`, `PendingCallDbEntity`, `PersistenceMapper` |
+| `infrastructure.adapter.persistence` | the stored state | `JdbcPersistenceGatewayAdapter`, `ElevatorRepository`, `ElevatorDbEntity`, `PersistenceMapper` |
 | `infrastructure.adapter.transaction` | transaction demarcation | `SpringTransactionAdapter` |
 
 The page is `src/main/resources/static/`: `index.html` (the SVG), `elevator.css`,
 `elevator.js`.
 
 `ArchitectureTest` enforces: core depends on neither infrastructure nor Spring, use
-cases do not depend on each other, adapters do not depend on each other.
+cases do not depend on each other, adapters do not depend on each other, the transaction
+adapter does not depend on the persistence port.
 
 ## Commands
 

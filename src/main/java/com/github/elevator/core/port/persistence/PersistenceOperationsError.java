@@ -5,6 +5,10 @@ package com.github.elevator.core.port.persistence;
  */
 public class PersistenceOperationsError extends RuntimeException {
 
+    public PersistenceOperationsError(String message) {
+        super(message);
+    }
+
     public PersistenceOperationsError(String message, Throwable cause) {
         super(message, cause);
     }

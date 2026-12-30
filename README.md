@@ -7,7 +7,7 @@ floors, and the use case is *Person takes elevator ride*.
 ### What this project is meant to show
 
 - **The scenario, readable in code.** Each step the person takes is a method of the input port, named after the
-  step. The steps of the system are the outcomes of one interaction, "time passes", which a scheduled thread calls:
+  step. The steps of the system are the outcomes of one interaction, "clock ticks", which a scheduled thread calls:
   they are readable as transitions and as presenter methods.
 - **Use case logic and domain logic, side by side.** What the elevator can do belongs to the domain; what happens
   next in the ride belongs to the use case.
@@ -36,6 +36,8 @@ running Docker daemon, not the database above. `mvn test` runs the unit tests al
 ### Status
 
 The first vertical works end to end: the page shows the building, and calling the elevator from a floor lights the
-call button of that floor, which stays lit after a reload. Nothing serves a call yet: the car does not move until
-"time passes" is written. The design so far, and the questions which are still open, are in
+call button of that floor, which stays lit after a reload. The elevator is stored as one row under one version: a
+call which loses a version conflict is made again, and the page draws only a state which is newer than the one it
+shows. Nothing serves a call yet: the car does not move until "clock ticks" is written. The design so far, and the
+questions which are still open, are in
 [.claude/memory/design-notes.md](.claude/memory/design-notes.md).

@@ -145,9 +145,9 @@ So there is one aggregate, `Elevator`, stored as one row with one version. It ho
 
 Every interaction which writes loads the elevator, calls one method of it and saves it
 under the version. `pending_call` is dropped and its content moves into the row. The
-migration seeds the elevator: the car at floor 1, its doors closed, the direction up,
-nothing pending. How the pending floors are stored within the row is left to the
-implementation.
+elevator starts with the car at floor 1, its doors closed, the direction up. The row has
+been built in two steps, and the pending floors are an array in it (§The first vertical
+on the aggregate).
 
 Correctness does not require one version. A call and a transition, interleaved in any
 way, give what one of the two serial orders gives, with or without a version: a guard
@@ -266,10 +266,50 @@ Implemented. What was decided on the way:
   no person and no panel: whereabouts and destinations are not state yet. That the floors
   are five is written twice, in `Floor` and in the drawing.
 
-Accepted knowingly: where the pending calls are stored was provisional. The design of
-"clock ticks" has decided it: they move into the elevator's row (§One aggregate,
-`Elevator`, under one version). The first two decisions above hold until that is
-implemented.
+Where the pending calls are stored was provisional, and accepted as such. The design of
+"clock ticks" decided it: they moved into the elevator's row. The first two decisions
+above no longer hold, and the fourth holds in part: `Floor` belongs to the aggregate now
+(§The first vertical on the aggregate).
+
+### The first vertical on the aggregate
+
+"Clock ticks" is implemented in two pull requests. The first moved the first vertical
+onto `Elevator` and moved nothing else: the car stands still. What was decided on the
+way:
+
+- **A field enters the row with the first interaction which reads or writes it.** The
+  first pull request stores the version, the pending calls and the car's floor. The
+  situation of the car, its two instants and the direction come with the second, in a
+  migration of their own: an instant needs the time port, and only "starts the car"
+  reads the direction.
+- **The car's floor is stored though nothing writes it yet.** "Walks up to the elevator"
+  reads it and the page draws it, so the SVG no longer knows where the car is. Left out,
+  the state would have been a versioned set of floors.
+- **`Elevator` has no identity.** There is one. It is equal by state, with the version
+  excluded, so "registering a call twice changes nothing" is a plain comparison.
+- **The pending floors are an array column.** It keeps the elevator in one row, and a
+  check constraint keeps the floors within the five. A child table would have been a
+  second row under the same version; five boolean columns would have written the number
+  of floors a third time.
+- **Calling the elevator has two paths again.** A call which is pending already is
+  presented and nothing is written. The read before the write has a detector now, the
+  version. Saving anyway would raise the version for no change, and a person pressing a
+  lit button would make a tick lose.
+- **The transaction block yields the elevator as stored.** The presenter needs the new
+  version, and the model may not compute it. The block therefore returns the
+  interaction's own outcome type, with the stored elevator on one side and the loss on
+  the other. `Optional<Elevator>` would have been shorter and would not have named the
+  loss.
+- **The port has the lock-aware block and nothing else.** Every write is made on
+  contested state, so the plain block had no caller left.
+- **`failure` carries no elevator.** When the load fails there is none to send. It is
+  the one event which the page does not draw as a state.
+- **The page forgets the highest version on every new connection**, on the `open` event
+  and not when it loads: the browser reconnects by itself, and a database which was
+  created again starts at version 1.
+- **An integration test in which an interaction runs commits.** The block refuses to
+  join another transaction, the one of a test included. This is the price of a block
+  which can tell its caller that it lost.
 
 ### The transitions
 
@@ -514,6 +554,9 @@ pause visibly at every floor. A tick of 100 ms should hide it (§Timing).
 1. The first vertical: the page, the emitter, "person walks up to the elevator", "person
    calls the elevator". Done.
 2. "Clock ticks". Walked through on paper: done, and it decided the shape of the state.
-   The implementation comes next, with calls only: destinations come with step 3.
+   The implementation is in two parts, with calls only: destinations come with step 3.
+   The aggregate, the versioned call and the events which carry the state: done. The
+   transitions, the time port, `clockTicks()`, the scheduling adapter, the moving car and
+   the doors on the page: next.
 3. Entering, selecting a destination, exiting.
 4. The conflict demonstrations, and several clients perhaps later.
