@@ -6,6 +6,8 @@
     --muted: #7b7f88;
     --shaft: #e4e2db;
     --cabin: #c9ccd3;
+    --door: #b3b7c0;
+    --inside: #fbf3d0;
     --plate: #ffffff;
     --lamp-off: #d5d7dc;
     --lamp-lit: #f2a900;
@@ -19,6 +21,8 @@
         --muted: #8b8f98;
         --shaft: #24262b;
         --cabin: #4a4e57;
+        --door: #5d626d;
+        --inside: #8a7a3c;
         --plate: #2c2f36;
         --lamp-off: #4a4e57;
         --lamp-lit: #ffc233;
@@ -80,9 +84,29 @@ h1 {
     stroke-width: 2;
 }
 
-.doors {
+.doorway {
+    fill: var(--inside);
     stroke: var(--ink);
     stroke-width: 1.5;
+}
+
+/*
+    The elevator knows its doors as open or closed, with nothing in between. The sliding
+    is the page's own, and short: the car may start one tick after its doors have closed.
+*/
+.door {
+    fill: var(--door);
+    stroke: var(--ink);
+    stroke-width: 1.5;
+    transition: transform 150ms ease-in-out;
+}
+
+.car.doors-open .door-left {
+    transform: translateX(-32px);
+}
+
+.car.doors-open .door-right {
+    transform: translateX(32px);
 }
 
 .call-button {

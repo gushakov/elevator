@@ -23,11 +23,12 @@ serves five floors, shown live in the browser.
 
 ## Status
 
-The first vertical is implemented end to end, on the `Elevator` aggregate: the page, the
-emitter, "person walks up to the elevator" and "person calls the elevator". The elevator
-is one row under one version, and every event carries it. Nothing serves a call yet, so a
-lit call button stays lit and the car does not move. Next: the second half of "clock
-ticks", from the transitions to the moving car (see `design-notes.md` §Order of work).
+"Clock ticks" is implemented, with calls only: a scheduled thread ticks, the elevator
+says which transition is due, and the car starts, passes floors, stops, opens its doors
+and closes them. The page shows the moving car and the doors. The elevator is one row
+under one version, which the person and the clock both write, and every event carries it.
+Nobody can enter the car yet. Next: entering, selecting a destination, exiting (see
+`design-notes.md` §Order of work).
 
 ## Glossary
 
@@ -43,6 +44,11 @@ ticks", from the transitions to the moving car (see `design-notes.md` §Order of
 | destination button | a numbered button of the panel |
 | destination | a request, made from inside the car, to be taken to a floor |
 | pending | said of a call or a destination which the car has not served yet |
+| situation | what the car is doing: stopped with its doors closed, stopped with its doors open, or moving |
+| direction | the way the car travels, or travelled last |
+| transition | a change the elevator makes by itself; at most one is due at any instant |
+| travel time | how long the car takes from one floor to the next: 2 s |
+| dwell time | how long the doors stay open: 4 s |
 | clock | the actor which makes time pass for the elevator: it ticks, and it can be read |
 | tick | one beat of the clock, which is one run of the scheduled thread |
 
@@ -58,7 +64,7 @@ All of *PersonTakesElevatorRide* (`core.usecase.ride`). The main scenario is in
 | person enters the car | person | to be decided | not implemented |
 | person selects a destination | person | a floor | not implemented |
 | person exits the car | person | to be decided | not implemented |
-| clock ticks | the clock, through the scheduled thread | nothing | `clockTicks()`, not implemented |
+| clock ticks | the clock, through the scheduled thread | nothing | `clockTicks()` |
 
 ## Requests and events
 
@@ -71,9 +77,40 @@ All of *PersonTakesElevatorRide* (`core.usecase.ride`). The main scenario is in
 |---|---|---|
 | `snapshot` | the elevator | `presentElevatorAsItStands` |
 | `call-pending` | the elevator | `presentCallPending` |
+| `car-started` | the elevator | `presentCarStarted` |
+| `floor-passed` | the elevator | `presentFloorPassed` |
+| `car-stopped` | the elevator | `presentCarStopped` |
+| `doors-opened` | the elevator | `presentDoorsOpened` |
+| `doors-closed` | the elevator | `presentDoorsClosed` |
 | `failure` | `{"message":"..."}` | `presentCallNotRegistered`, `presentInvalidParametersError`, `presentError` |
+| none | | `presentNothingDue`; `presentTransitionDeferred` and `presentTickFailed`, which are logged |
 
-The elevator is `{"version":7,"carFloor":1,"pendingCalls":[2,4]}`.
+The elevator, stopped and moving:
+
+```json
+{"version":7,"carFloor":4,"doors":"open","travel":null,"pendingCalls":[2]}
+{"version":9,"carFloor":1,"doors":"closed","travel":{"toFloor":2,"millisLeft":1400,"millisPerFloor":2000},"pendingCalls":[4]}
+```
+
+## Transitions
+
+| Transition | Method of `Elevator` | Scenario steps |
+|---|---|---|
+| `START_CAR` | `startCar(now)` | 2, 9 |
+| `PASS_FLOOR` | `passFloor(now)` | 3, 10 |
+| `STOP_CAR` | `stopCar(now)` | 4, 11 |
+| `OPEN_DOORS` | `openDoors(now)` | 5, 12 |
+| `CLOSE_DOORS` | `closeDoors(now)` | 8, 14 |
+
+`Elevator.transitionDueAt(now)` names the one which is due, if any. The table of guards and
+effects is in `design-notes.md` §The transitions.
+
+## Settings
+
+| Property | Value | Meaning |
+|---|---|---|
+| `elevator.clock.ticking` | `true` | whether the scheduled thread exists; `false` in every `*IT` but one |
+| `elevator.clock.tick-millis` | `100` | the delay from the end of a tick to the start of the next |
 
 ## Stack
 
@@ -88,7 +125,8 @@ The elevator is `{"version":7,"carFloor":1,"pendingCalls":[2,4]}`.
 | Tests | JUnit, `spring-boot-starter-webmvc-test` (MockMvc), ArchUnit 1.5.1, Testcontainers (PostgreSQL) for `*IT` |
 | Security | none: no authentication, no actor assertion |
 | Database | PostgreSQL 15.12 from `docker-compose.yaml` (host port **5434**, database `elevatordb`) |
-| Schema | Flyway (`spring-boot-starter-flyway`), `src/main/resources/db/migration`; one table, `elevator`, with one row (`V2.0`) |
+| Schema | Flyway (`spring-boot-starter-flyway`), `src/main/resources/db/migration`; one table, `elevator`, with one row (`V2.0`, `V2.1`) |
+| Scheduling | Spring's `@Scheduled` with a fixed delay, on Boot's own task scheduler |
 | Persistence adapter | Spring Data JDBC (`spring-boot-starter-data-jdbc`) + MapStruct 1.6.3 |
 
 ## Package structure
@@ -97,12 +135,13 @@ Root package `com.github.elevator` (holds `ElevatorApplication`).
 
 | Package | Content | Holds today |
 |---|---|---|
-| `core.model` | the domain; a sub-package per aggregate root | `InvalidDomainObjectError`, `DomainValidation`, `elevator.Elevator`, `elevator.Floor` |
-| `core.port` | output ports, one sub-package per kind of operation; no presenter ports | `ErrorHandlingPresenterOutputPort`, `persistence.PersistenceGatewayOutputPort`, `transaction.TransactionOperationsOutputPort`, `concurrency.OptimisticLockingError` |
+| `core.model` | the domain; a sub-package per aggregate root | `InvalidDomainObjectError`, `DomainValidation`, `elevator.Elevator`, `elevator.Floor`, `elevator.Situation`, `elevator.Direction`, `elevator.Transition`, `elevator.TransitionNotDueError` |
+| `core.port` | output ports, one sub-package per kind of operation; no presenter ports | `ErrorHandlingPresenterOutputPort`, `persistence.PersistenceGatewayOutputPort`, `transaction.TransactionOperationsOutputPort`, `time.TimeOperationsOutputPort`, `concurrency.OptimisticLockingError` |
 | `core.usecase` | one sub-package per summary goal: input port, use case, presenter output port | `ride.PersonTakesElevatorRide{InputPort,UseCase,PresenterOutputPort}` |
 | `infrastructure.config` | composition root | `UseCaseConfig` |
 | `infrastructure.adapter.web` | controllers, SSE presenters, the one open emitter | `ElevatorController`, `SsePersonTakesElevatorRidePresenter`, `OpenEmitter`, `ElevatorEvent`, `FailureEvent` |
-| `infrastructure.adapter.scheduling` | the scheduled thread which calls "clock ticks" | nothing yet |
+| `infrastructure.adapter.scheduling` | the scheduled thread which calls "clock ticks" | `TickingClock` |
+| `infrastructure.adapter.time` | the time, read from the system | `SystemTimeAdapter` |
 | `infrastructure.adapter.persistence` | the stored state | `JdbcPersistenceGatewayAdapter`, `ElevatorRepository`, `ElevatorDbEntity`, `PersistenceMapper` |
 | `infrastructure.adapter.transaction` | transaction demarcation | `SpringTransactionAdapter` |
 

@@ -9,3 +9,11 @@ spring:
     url: jdbc:postgresql://localhost:5434/elevatordb
     username: postgres
     password: postgres
+
+# The clock of the elevator: a scheduled thread which calls "clock ticks", each tick so
+# many milliseconds after the end of the previous one. The integration tests switch the
+# ticking off.
+elevator:
+  clock:
+    ticking: true
+    tick-millis: 100

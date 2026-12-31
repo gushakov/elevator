@@ -6,6 +6,7 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Version;
 import org.springframework.data.relational.core.mapping.Table;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -14,6 +15,9 @@ import java.util.List;
  * <p>The version makes every save a check: the row is updated only where it still has the
  * version of this object, and the framework raises a failure otherwise. It also tells the
  * framework that the row exists: a version of 0 would be taken for a row to insert.
+ *
+ * <p>The situation of the car is the two instants, of which at most one is set: neither
+ * when the car is stopped with its doors closed.
  */
 @Value
 @Table("elevator")
@@ -36,6 +40,18 @@ public class ElevatorDbEntity {
     long version;
 
     Integer carFloor;
+
+    String direction;
+
+    /**
+     * Set while the car is stopped with its doors open.
+     */
+    Instant doorsOpenedAt;
+
+    /**
+     * Set while the car is moving.
+     */
+    Instant arrivesAt;
 
     List<Integer> pendingCalls;
 

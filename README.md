@@ -35,9 +35,14 @@ running Docker daemon, not the database above. `mvn test` runs the unit tests al
 
 ### Status
 
-The first vertical works end to end: the page shows the building, and calling the elevator from a floor lights the
-call button of that floor, which stays lit after a reload. The elevator is stored as one row under one version: a
-call which loses a version conflict is made again, and the page draws only a state which is newer than the one it
-shows. Nothing serves a call yet: the car does not move until "clock ticks" is written. The design so far, and the
-questions which are still open, are in
+The car moves. Calling the elevator from a floor lights the call button of that floor. On the next tick of the clock
+the car starts towards it, passes or stops floor by floor, opens its doors, and closes them four seconds later. A page
+which is opened while the car is under way shows it where it is.
+
+The elevator is stored as one row under one version, which the person and the clock both write. A call which loses a
+version conflict is made again; a tick which loses one gives up, and the next tick decides again. The page draws only
+a state which is newer than the one it shows.
+
+Not written yet: entering the car, selecting a destination and exiting. The design so far, and the questions which
+are still open, are in
 [.claude/memory/design-notes.md](.claude/memory/design-notes.md).

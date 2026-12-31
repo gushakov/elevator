@@ -51,12 +51,39 @@ function draw(elevator) {
     }
     drawnVersion = elevator.version;
     callButtons.forEach((button, floor) => showCall(floor, elevator.pendingCalls.includes(floor)));
-    placeCar(elevator.carFloor);
+    car.classList.toggle('doors-open', elevator.doors === 'open');
+    placeCar(elevator);
 }
 
-// The car is drawn at floor 1, and a floor is 100 units high.
-function placeCar(floor) {
-    car.style.transform = 'translateY(' + (1 - floor) * 100 + 'px)';
+// The car is drawn at floor 1, and a floor is 100 units high. A floor need not be a whole
+// number here: a car under way is between two.
+function at(floor) {
+    return 'translateY(' + (1 - floor) * 100 + 'px)';
+}
+
+// Where the car is drawn follows from the state alone, never from where it was drawn
+// before: a page which opens while the car is under way then shows what a page which was
+// open all along shows.
+//
+// A car which is stopped is put at its floor. A car which is moving is first put where it
+// is now, between the floor it left and the next: as far along as the time it has left
+// says. From there it moves to the next floor at a constant speed, for exactly the time it
+// has left. The elevator owns the timing: the page is told how long, never when.
+function placeCar(elevator) {
+    const travel = elevator.travel;
+    car.style.transition = 'none';
+    if (!travel) {
+        car.style.transform = at(elevator.carFloor);
+        return;
+    }
+    const gone = Math.min(1, Math.max(0, 1 - travel.millisLeft / travel.millisPerFloor));
+    car.style.transform = at(elevator.carFloor + (travel.toFloor - elevator.carFloor) * gone);
+    // Reading the style back makes the browser take in where the car is now. Without it,
+    // the two positions set here would count as one change, and the car would move from
+    // wherever it was drawn before.
+    void getComputedStyle(car).transform;
+    car.style.transition = 'transform ' + travel.millisLeft + 'ms linear';
+    car.style.transform = at(travel.toFloor);
 }
 
 // Opening this connection is the person walking up to the elevator: the first event is
@@ -69,12 +96,20 @@ events.onopen = () => {
     drawnVersion = 0;
 };
 
-// What happened is in the name of the event. For now every one of them is shown the same
-// way: by drawing the elevator it carries.
+// What happened is in the name of the event. Every one of them is shown the same way: by
+// drawing the elevator it carries.
+//
+// These two answer something the person did, so they also clear what the status line said.
 ['snapshot', 'call-pending'].forEach(name => events.addEventListener(name, event => {
     draw(JSON.parse(event.data));
     showStatus('');
 }));
+
+// These are what the elevator does by itself, on a tick of its clock. They answer nobody,
+// and leave the status line alone: a failure the person was told about stays readable
+// while the car goes on.
+['car-started', 'floor-passed', 'car-stopped', 'doors-opened', 'doors-closed']
+    .forEach(name => events.addEventListener(name, event => draw(JSON.parse(event.data))));
 
 events.addEventListener('failure', event => {
     showStatus(JSON.parse(event.data).message, true);
