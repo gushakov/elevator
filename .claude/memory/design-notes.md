@@ -311,6 +311,75 @@ way:
   join another transaction, the one of a test included. This is the price of a block
   which can tell its caller that it lost.
 
+### The car moves
+
+The second pull request: the situation, the transitions, the tick, the scheduled thread
+and the page. What was decided on the way:
+
+- **The situation is a sum of three cases, each with its own instant.** A flat shape, a
+  kind and two instants, would have the constructor refuse what does not fit together.
+  The sum cannot write it down at all. One invariant is left to the constructor, the one
+  about what is pending: a moving car has something ahead of it.
+- **The row has no column for the situation.** It is read from which instant is set. A
+  column would say it a second time, and could say something else. The table checks what
+  two columns can still say wrongly: both at once.
+- **The floor a moving car heads for is derived**, from its floor and its direction.
+- **Every transition takes the time, also those which write no instant.** Stopping and
+  closing need it for their guard. Each method asks `transitionDueAt` and refuses unless
+  it is the one named, so every guard is written once.
+- **Nothing due is an absent transition, not a sixth one.** The use case returns early on
+  it, like a call which is pending already.
+- **One block, two switches.** One switch applies the transition, the block saves, one
+  switch presents. Five arms with a block each would read closer to "apply, write,
+  present", and would put five transaction blocks in one interaction.
+- **The presenter is given the time with the elevator.** A moving car is known by the
+  instant of its arrival, and the page needs the time left. The presenter works it out
+  from the pair, through a method of the model. A presenter which read a clock would be a
+  second source of time, outside the control of a test.
+- **A tick presents with the time it read.** The time left is then exact: a whole travel
+  time at a start, less the lateness at a pass. It ignores the few milliseconds of the
+  transaction, which err the same way as the network does.
+- **An interaction of the person reads the time too**, when it presents and for that
+  alone: a snapshot or a call can show a moving car.
+- **The time is cut to the millisecond where it is read.** Every instant in the model is
+  the time of a tick plus whole travel times, so cutting it once is enough for the model,
+  the row and the page to agree.
+- **The direction is not sent to the page.** Nothing draws it.
+- **The page draws from the state alone.** A moving car is first put where the state says
+  it is, then moved for the time it has left. A page which opens while the car is under
+  way and a page which was open all along show the same thing, by the same path. The
+  price: after a pass which was noticed late, the car jumps by up to 5 units, where it
+  could have run a little faster.
+- **The events of a tick do not clear the status line.** They answer nobody. A failure
+  the person was told about would otherwise vanish at the next floor.
+- **The doors slide in 150 ms, on the page alone.** The model has doors which are open or
+  closed. "Starts the car" can follow "closes the doors" by one tick, so a longer slide
+  would show the car leaving with its doors still closing (§Open questions).
+- **The scheduled thread exists only where a property says so.** The integration tests
+  run with the clock standing still and call "clock ticks" themselves. One test lets it
+  tick, to show that the thread is there and calls.
+
+### A tick which fails
+
+A tick which fails is followed by another, 100 ms later, which most likely fails the same
+way.
+
+- **It is an outcome of its own, `presentTickFailed`, not `presentError`.** The presenter
+  serves both threads. It could not otherwise tell the failure of a tick, which is about
+  to be repeated, from the failure of something the person did, which must always be
+  shown.
+- **The presenter logs the first failure of a run** with its stack trace, counts the
+  following ones, and logs one line when a tick presents any other outcome again. What to
+  render is the presenter's decision, as for a tick on which nothing is due.
+- **It sends no event**, like a deferred transition. A message sent once would stay on
+  the page after the elevator had recovered, unless something were sent to take it away.
+- **The scheduled thread cannot back off.** "Clock ticks" returns nothing, by design: the
+  driving adapter learns no outcome.
+- Expected, and not verified: with the database down, each tick waits for the connection
+  pool to give up, 30 s by default, so the failures come about twice a minute and not ten
+  times a second. The failure which does come ten times a second is one which fails fast
+  and stays: a row which cannot be read as an elevator, or a fault in a transition.
+
 ### The transitions
 
 The situations and conditions below partition the states, so at most one transition is
@@ -340,8 +409,9 @@ be cancelled.
 Two things the first sketch of this table did not say:
 
 - The direction is kept while the car is stopped: the rule for the direction reads it.
-- "Moving with its doors open" and "moving with nothing pending ahead" are refused when
-  an `Elevator` is constructed, so a row in such a state cannot be loaded.
+- "Moving with nothing pending ahead" is refused when an `Elevator` is constructed, so a
+  row in such a state cannot be loaded. "Moving with its doors open" needs no refusal: the
+  situation is a sum of three cases, and that one cannot be written (§The car moves).
 
 ### The direction
 
@@ -380,6 +450,7 @@ branch is a line of the scenario.
 | the doors closed | `presentDoorsClosed` | `doors-closed` |
 | nothing was due | `presentNothingDue` | none |
 | the tick lost a version conflict | `presentTransitionDeferred` | none yet, logged |
+| the tick failed | `presentTickFailed` | none, logged once per run of failures |
 
 - A tick on which nothing is due presents that nothing was due, and the presenter
   renders nothing. "Exactly one presentation on every path" has no exception: a use case
@@ -388,6 +459,8 @@ branch is a line of the scenario.
 - A tick which loses a version conflict presents the transition as deferred. For now the
   presenter logs it. It is the one place where the page could show that a conflict
   happened: its event comes with the conflict demonstrations.
+- A tick which fails presents that, and not the error of an interaction (§A tick which
+  fails).
 
 ### Every event carries the elevator as it stands
 
@@ -404,7 +477,8 @@ included. The name of the event says what just happened.
 - A snapshot taken while the car moves has to draw a moving car anyway, so the page
   needs one function which draws a state. Every event reuses it.
 - For a moving car the event gives the time left until the arrival, not the instant:
-  the page's clock is not the server's.
+  the page's clock is not the server's. It also gives the travel time of a floor, so the
+  page can tell how far along the car is without a constant of its own.
 
 Rejected: events which carry only what changed, with a version. The page would have to
 detect a gap and ask for a snapshot again.
@@ -415,7 +489,8 @@ detect a gap and ask for a snapshot again.
   period is a setting of the scheduling adapter: what is due does not depend on it.
 - **Travel: 2 s per floor. Dwell: 4 s.** Constants of the model, like the five floors.
 - The time is read once per tick, through a driven port. The scenario test controls that
-  port.
+  port. What is due, the instants which are written and the time left which is presented
+  all follow from that one reading.
 - **Starting: the time of the tick plus the travel time. Passing: the previous planned
   arrival plus the travel time. Opening: the time of the tick.** Lateness cannot
   accumulate within a run, and a stop absorbs it.
@@ -471,7 +546,8 @@ conflict demonstrations.
   support.
 
 Untested risk: a passed floor is noticed up to one tick after its arrival, so the car may
-pause visibly at every floor. A tick of 100 ms should hide it (§Timing).
+pause visibly at every floor, then be put up to 5 units further along (§The car moves). A
+tick of 100 ms should hide it (§Timing).
 
 ### Tests
 
@@ -506,6 +582,11 @@ pause visibly at every floor. A tick of 100 ms should hide it (§Timing).
   terminal wants exactly one `present*` on every path. It is kept without exception, also
   for a tick which loses a version conflict, although no actor is waiting: the presenter
   renders nothing.
+- **A tick which fails does not present through `presentError`.** `clean-ddd-core.md`
+  has the outermost `catch` of an interaction present the error which no interaction has
+  named. The outermost `catch` of "clock ticks" names it: the tick failed. The failure is
+  the same fallback, under a name which lets the presenter treat a repeated failure
+  differently from one the person is waiting for (§A tick which fails).
 - **An invalid floor is a presented outcome.** `clean-ddd-core.md` §6 has the input port
   accept the floor as a literal and build the value object inside the interaction, as a
   checkpoint which presents invalid parameters. That the page cannot send a bad floor does
@@ -542,9 +623,13 @@ pause visibly at every floor. A tick of 100 ms should hide it (§Timing).
   demonstrations.
 - **How the page shows a deferred transition**, and whether a retried call is shown at
   all. To decide with the conflict demonstrations.
-- **A tick which fails, fails again 100 ms later.** With the database down, the failure
-  would be logged and presented ten times a second. To look at when "clock ticks" is
-  implemented.
+- **The page learns of an outage only when the person acts.** A tick which fails sends
+  nothing (§A tick which fails): the car stops moving and the page says nothing, until a
+  call or a reload fails too. "Out of order" as a state of the page, shown and taken away
+  again, belongs with reconnect support.
+- **A travel time for the doors.** The doors open and close in no time, and the car can
+  start one tick after they have closed. The page slides them in 150 ms for that reason.
+  Doors which take time to move would be two more situations and two more transitions.
 - **A presenter which cannot reach the page stays silent.** `OpenEmitter` drops the event
   and logs. Nobody is waiting on the other end, but an interaction then ends with no
   presentation the person could see. To revisit with reconnect support.
@@ -557,6 +642,6 @@ pause visibly at every floor. A tick of 100 ms should hide it (§Timing).
    The implementation is in two parts, with calls only: destinations come with step 3.
    The aggregate, the versioned call and the events which carry the state: done. The
    transitions, the time port, `clockTicks()`, the scheduling adapter, the moving car and
-   the doors on the page: next.
-3. Entering, selecting a destination, exiting.
+   the doors on the page: done.
+3. Entering, selecting a destination, exiting. Next.
 4. The conflict demonstrations, and several clients perhaps later.

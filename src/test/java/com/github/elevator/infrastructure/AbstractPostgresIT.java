@@ -1,6 +1,7 @@
 package com.github.elevator.infrastructure;
 
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
@@ -15,7 +16,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * <p>{@code @ServiceConnection} makes Spring Boot take the datasource from the running
  * container instead of {@code spring.datasource.*}. The image is the one of
  * {@code docker-compose.yaml}.
+ *
+ * <p>The clock stands still: no scheduled thread calls "clock ticks" under a test, which
+ * would change the elevator between two of its statements. A test which wants a tick
+ * calls the interaction itself.
  */
+@TestPropertySource(properties = "elevator.clock.ticking=false")
 public abstract class AbstractPostgresIT {
 
     @ServiceConnection

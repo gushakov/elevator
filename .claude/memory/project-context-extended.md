@@ -14,8 +14,10 @@
 
 ## Use case: PersonTakesElevatorRide
 
-Agreed. Step 1 is implemented, with "person walks up to the elevator". The example in
-brackets: the person is on floor 4, the car at floor 1, the destination is floor 2.
+Agreed. Step 1 and the steps of the system are implemented, with "person walks up to the
+elevator". Steps 6, 7 and 13 are not: nobody enters the car, so nothing registers a
+destination, and steps 9 to 12 run only for calls. The example in brackets: the person is
+on floor 4, the car at floor 1, the destination is floor 2.
 
 **Precondition:** the person stands on a floor; the car is stopped at another floor with
 its doors closed; nothing is pending.
@@ -67,6 +69,22 @@ with its doors closed; nothing is pending.
   with a fresh load, then presents `presentCallNotRegistered`. A call which is pending
   already opens no transaction.
 - `Elevator` has no identity. It is equal by state, the version excluded.
+- The situation of the car is `Situation`, a sealed interface with three nested cases,
+  written `Situation.Moving`, `Situation.StoppedDoorsOpen` and
+  `Situation.StoppedDoorsClosed` (a one-constant enum). The floor a moving car heads for is
+  not stored: it is `Elevator.nextFloor()`.
+- Nothing in the core reads a clock. An interaction reads the time through `timeOps` and
+  passes it on. A tick reads it once, first, and gives that one reading to the model and
+  to the presenter. An interaction of the person reads it when it presents, and for
+  nothing else.
+- Every transition method of `Elevator` takes the time and raises `TransitionNotDueError`
+  unless `transitionDueAt` names it. The guards are written once, there.
+- "Clock ticks" has one switch which applies the transition, one transaction block which
+  saves, and one switch which presents. Its block returns `Applied`, with the elevator as
+  stored, or `Deferred.TO_THE_NEXT_TICK`. A tick never retries.
+- The outermost catch of "clock ticks" presents `presentTickFailed`, not `presentError`.
+- A presenter method which carries the elevator takes `(Elevator elevator, Instant asOf)`:
+  the time as of which the elevator is presented.
 - No interaction asserts its actor (`design-notes.md` §No security, one browser tab).
 
 ## Web adapter
@@ -82,11 +100,27 @@ with its doors closed; nothing is pending.
   `ElevatorEvent`: the whole elevator and its version, serialised as JSON. Only `failure`
   differs: it carries a message (`FailureEvent`). Events are named in kebab case after the
   fact they state.
+- `ElevatorEvent` holds no instant and no direction. `doors` is `open` or `closed`.
+  `travel` is null unless the car is moving, and then gives the floor it arrives at, the
+  milliseconds it has left as of the presentation, and the milliseconds a floor takes.
+- Three outcomes of a tick send no event: nothing due, a transition deferred (logged), a
+  tick which failed (logged).
+- The presenter counts the ticks which fail in a row. It logs the first with its stack
+  trace, none of the following, and one line when a tick presents any other outcome again.
 - No event is named `error`: an `EventSource` raises `error` itself when its connection
   fails, and a listener could not tell the two apart.
 - The page has one function which draws, `draw(elevator)`. It ignores a state whose
-  version is not above the highest one drawn, lights exactly the pending calls and places
-  the car at its floor. Nothing is drawn on a click.
+  version is not above the highest one drawn, lights exactly the pending calls, opens or
+  closes the doors and places the car. Nothing is drawn on a click.
+- Where the car is drawn follows from the state alone. A stopped car is put at its floor
+  with no transition. A moving car is put between its two floors, as far along as
+  `millisLeft / millisPerFloor` says, then moved to the next floor by a linear CSS
+  transition which lasts `millisLeft`. Between the two, the script reads the computed
+  style back, so that the browser takes the first position in.
+- The doors are two panels clipped to the doorway. The class `doors-open` on the car's
+  group slides them apart, in 150 ms: the sliding is the page's own, the elevator knows
+  only open and closed.
+- `snapshot` and `call-pending` clear the status line; the five events of a tick do not.
 - The highest version drawn is set back to 0 on the `open` event of the `EventSource`,
   which the browser also raises when it reconnects by itself.
 - The page closes its stream on `pagehide`. Otherwise the browser aborts it on unload and
@@ -96,11 +130,26 @@ with its doors closed; nothing is pending.
   line, 100 units per floor). The car's group sits inside a group clipped to the shaft. It
   is drawn at floor 1, and the script moves it with `translateY`, 100 units per floor.
 
+## Scheduling and time adapters
+
+- `TickingClock` is the whole scheduling adapter: a `@Scheduled` method with a fixed
+  delay, which takes a new use case from an `ObjectProvider` and calls `clockTicks()`. The
+  class carries `@EnableScheduling` and is conditional on `elevator.clock.ticking`, so
+  with the property off there is no scheduled thread at all.
+- `SystemTimeAdapter` returns the system time cut to the millisecond. PostgreSQL keeps
+  microseconds, so an instant is the same in the model, in the row and after a load.
+
 ## Persistence adapter
 
 - `elevator`: one row, `id` 1 by a check constraint, with `version`, `car_floor` and
   `pending_calls`, an `integer[]` which a check keeps within the five floors. The mapper
   writes the floors in ascending order.
+- The row has no column for the situation. `doors_opened_at` and `arrives_at` are two
+  nullable `timestamptz`, of which a check allows at most one: neither is stopped with the
+  doors closed. `direction` is `UP` or `DOWN`, by a check.
+- The entity holds the instants as `Instant`, which Spring Data JDBC stores and reads back
+  unchanged (`JdbcPersistenceGatewayAdapterIT` pins it). `PersistenceMapper` builds the
+  `Situation` from the two instants and takes it apart again, in default methods.
 - `ElevatorDbEntity` carries `@Version` on a primitive `long`. Spring Data JDBC takes a
   version of 0 for a row which is not stored yet and inserts it, so the migration seeds
   the row at version 1. An `Elevator` built in a test without a version must not be
@@ -112,7 +161,8 @@ with its doors closed; nothing is pending.
   raises `OptimisticLockingError`. The broad catch after it would otherwise wrap the
   conflict as a fault of the store.
 - A read wraps the framework's fault, a row which does not make a valid model object and
-  a missing row into `PersistenceOperationsError`.
+  a missing row into `PersistenceOperationsError`. A row with a moving car and nothing
+  pending ahead of it is such a row: the table cannot check it, the constructor does.
 
 ## Transaction adapter
 
@@ -143,6 +193,13 @@ with its doors closed; nothing is pending.
 - Every `@SpringBootTest` class is an `*IT` and extends `AbstractPostgresIT`, which owns
   one throwaway PostgreSQL container for the whole run. Its image tag follows
   `docker-compose.yaml`.
+- The clock stands still under every `*IT`: `AbstractPostgresIT` sets
+  `elevator.clock.ticking=false`. A test which wants a tick calls `clockTicks()` on a use
+  case taken from the `ObjectProvider`, with the time port under `@MockitoBean`
+  (`ElevatorControllerIT`).
+- `TickingClockIT` is the one exception: it turns the ticking on, waits for the car to
+  start by itself, and closes its context afterwards (`@DirtiesContext`). A cached context
+  would go on ticking under the classes which run after it.
 - `PersistenceSetupIT` pins the setup: the datasource is PostgreSQL and Flyway has nothing
   pending. It also covers the start of the context.
 - An `*IT` which calls the gateway alone is `@Transactional` at class level, so each test
@@ -160,8 +217,23 @@ with its doors closed; nothing is pending.
 - Use case tests mock every port and stub the transaction port through
   `TransactionPortStubs.runActionsInline`, which runs the action inline like the adapter
   and returns the loss value when the action raises `OptimisticLockingError`.
-- Not covered by a test: that `V2.0` carries over the calls which were pending, and the
-  version check of the page.
+- A test builds an elevator from `ElevatorFixtures.elevatorAtRest()`, a builder set to the
+  elevator as it starts, and says only what differs. `applied(transition, elevator, now)`
+  calls the method of a transition.
+- `PersonTakesElevatorRideScenarioTest` plays the use case step by step with the real use
+  case and model, `InMemoryElevatorGateway` (it checks and raises the version),
+  `SettableClock` and `RecordingPresenter`. `theClockRunsFor(duration)` ticks every 100 ms
+  and returns the steps of the system which were presented. An extension is a short test
+  of its own there.
+- `ElevatorReachableStatesTest` searches every way the elevator can come to stand, from a
+  call at any floor and from the transition which comes due, with the instants left out
+  of what tells two states apart. It then checks each one.
+- `SsePersonTakesElevatorRidePresenterTest` reads the log with Boot's
+  `OutputCaptureExtension`, in a plain unit test.
+- `AbstractCommittingIT` puts every column of the row back after each test. A new column
+  has to be added there.
+- Not covered by a test: that `V2.0` carries over the calls which were pending, and
+  anything the script of the page does, the version check and the moving car included.
 - `ElevatorControllerIT` reads the events from the response of the opening request:
   `mockMvc.perform(get("/elevator/events"))`, `request().asyncStarted()`, then
   `getResponse().getContentAsString()` after each further request.

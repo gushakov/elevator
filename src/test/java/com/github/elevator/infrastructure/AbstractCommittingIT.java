@@ -19,7 +19,11 @@ public abstract class AbstractCommittingIT extends AbstractPostgresIT {
 
     @AfterEach
     void putTheElevatorBackAsTheMigrationLeftIt() {
-        jdbcTemplate.update("update elevator set version = 1, car_floor = 1, pending_calls = '{}'");
+        jdbcTemplate.update("""
+                update elevator
+                set version = 1, car_floor = 1, direction = 'UP', doors_opened_at = null, arrives_at = null,
+                    pending_calls = '{}'
+                """);
     }
 
 }
